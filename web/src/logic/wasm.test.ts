@@ -1,9 +1,9 @@
 // 実際の sim-wasm（ビルド済みの web/src/wasm）を Node で動かして、画面側の純粋関数を照合する。
-// T-18: stateAtWave の最終ウェーブが kinds() と一致する。プリセットが Rust 側の値と一致する。
+// T-18: stateAtWave の最終ウェーブが kinds() と一致する。既定値が Rust 側の値と一致する。
 import { existsSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initSync, Simulator } from '../wasm/sim_wasm.js';
-import { DEFAULT_MESSAGES, DEFAULT_REC, defaultForm, formFromConfig, presetMechanisms, toConfigJson } from './config';
+import { DEFAULT_MESSAGES, DEFAULT_REC, defaultForm, formFromConfig, toConfigJson } from './config';
 import { emptyEvents, stateAtWave } from './frames';
 import type { EventCols, ParamSpec } from '../worker/protocol';
 
@@ -19,24 +19,22 @@ function events(sim: Simulator): EventCols {
 }
 
 describe.skipIf(!have)('sim-wasm との照合（100random.txt）', () => {
-  let specs: ParamSpec[];
   beforeAll(() => {
     initSync({ module: readFileSync(wasmPath) });
-    specs = JSON.parse(new Simulator().paramSpecs());
   });
 
-  function setup(mech: 'off' | 'balanced' | 'double', ip = 0) {
+  function setup(ip = 0, rec = false) {
     const sim = new Simulator();
     sim.loadGraph(GRAPH, JSON.stringify({ format: 'edgelist', directed: true, transposed: false }));
-    const form = { ...defaultForm(specs), receipt_probability: 0.6, mechanisms: presetMechanisms(mech, specs) };
+    const form = { ...defaultForm(), receipt_probability: 0.6, recommender: { ...DEFAULT_REC, enabled: rec } };
     const info = JSON.parse(sim.createScenario(toConfigJson(form)));
     sim.setIp(ip);
     return { sim, info };
   }
 
-  it('T-18: 最終ウェーブが kinds() と一致し、k=-1 が開始前と一致する（両モード・全機構）', () => {
-    for (const mech of ['off', 'balanced'] as const) {
-      const { sim } = setup(mech, 3);
+  it('T-18: 最終ウェーブが kinds() と一致し、k=-1 が開始前と一致する（両モード・推薦 off/on）', () => {
+    for (const rec of [false, true]) {
+      const { sim } = setup(3, rec);
       let everBefore: Uint8Array = new Uint8Array(100);
       let prevKinds0 = sim.kinds(0);
       for (const choice of [0, 3, 5, 1, 2, 4, 0]) {
@@ -55,21 +53,11 @@ describe.skipIf(!have)('sim-wasm との照合（100random.txt）', () => {
     }
   });
 
-  it('既定の文言: メッセージ空間と機構プリセットが Rust 側と一致する', () => {
-    const { info } = setup('off');
+  it('既定の文言: メッセージ空間と推薦の既定が Rust 側と一致する', () => {
+    const { info } = setup();
     expect(info.config.message_space).toEqual(DEFAULT_MESSAGES);
-    for (const [name, want] of [
-      ['balanced', { m1: { kappa: 0.05 } }],
-      ['double', { m1: { kappa: 0.1 } }],
-    ] as const) {
-      const m = setup(name).info.config.mechanisms;
-      for (const [id, vals] of Object.entries(want)) {
-        expect(m[id].enabled).toBe(true);
-        for (const [k, v] of Object.entries(vals)) expect(m[id][k]).toBeCloseTo(v as number, 12);
-      }
-    }
     // 推薦の既定（off）と登録簿の既定が Rust 側と一致する
-    expect(setup('off').info.config.recommender).toEqual(DEFAULT_REC);
+    expect(setup().info.config.recommender).toEqual(DEFAULT_REC);
     const recSpecs: ParamSpec[] = JSON.parse(new Simulator().recParamSpecs());
     for (const p of recSpecs) expect(p.default).toBe(DEFAULT_REC[p.id.split('.')[1] as 'eps']);
     // 廃止した方式（v1 基準・v2 CF＋グラフ）の記録は推薦なしとして読む（Rust・画面とも。2026-10-27）
@@ -81,24 +69,26 @@ describe.skipIf(!have)('sim-wasm との照合（100random.txt）', () => {
       { recommender: { enabled: true, method: 'baseline', eps: 1.0 } },
     ]) {
       expect(JSON.parse(s2.createScenario(JSON.stringify(legacy))).config.recommender.enabled).toBe(false);
-      expect(formFromConfig(defaultForm(specs), legacy).recommender.enabled).toBe(false);
+      expect(formFromConfig(defaultForm(), legacy).recommender.enabled).toBe(false);
     }
-    expect(formFromConfig(defaultForm(specs), {}).recommender).toEqual(DEFAULT_REC);
+    expect(formFromConfig(defaultForm(), {}).recommender).toEqual(DEFAULT_REC);
     // 現在の形式（method なし・eps あり）と v3 で保存した記録（method = "wave"）は on のまま読む。古いキーは捨てる
     for (const cur of [{ enabled: true, eps: 0.5 }, { enabled: true, method: 'wave', eps: 0.5, threshold: 0.3 }]) {
       const c3 = JSON.parse(s2.createScenario(JSON.stringify({ recommender: cur }))).config.recommender;
       expect([c3.enabled, c3.eps, c3.delta, 'method' in c3]).toEqual([true, 0.5, 1.0, false]);
-      expect(formFromConfig(defaultForm(specs), { recommender: cur }).recommender).toEqual({ ...DEFAULT_REC, enabled: true, eps: 0.5 });
+      expect(formFromConfig(defaultForm(), { recommender: cur }).recommender).toEqual({ ...DEFAULT_REC, enabled: true, eps: 0.5 });
     }
     s2.setIp(0);
     s2.step(0);
     expect(JSON.parse(s2.recWaveTrace()).trace.length).toBeGreaterThan(0);
-    const off = setup('off').info.config.mechanisms;
-    expect(Object.values(off).every((v) => (v as { enabled: boolean }).enabled === false)).toBe(true);
+    // 廃止した M1 の `mechanisms` キーが残る古い記録は、キーを捨てて読める（Rust・画面とも。2026-12-07）
+    const old = { mechanisms: { m1: { enabled: true, kappa: 0.5 } } };
+    expect(JSON.parse(s2.createScenario(JSON.stringify(old))).config.mechanisms).toBeUndefined();
+    expect('mechanisms' in formFromConfig(defaultForm(), old)).toBe(false);
   });
 
-  it('「すべて無効」の結果は機構なしの既定設定と同じ（INV-02 の画面側の確認）', () => {
-    const a = setup('off').sim;
+  it('推薦 off の結果は既定設定と同じ（INV-02 の画面側の確認）', () => {
+    const a = setup().sim;
     const b = new Simulator();
     b.loadGraph(GRAPH, JSON.stringify({ format: 'edgelist', directed: true, transposed: false }));
     b.createScenario(JSON.stringify({ receipt_probability: 0.6 }));

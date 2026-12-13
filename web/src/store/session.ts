@@ -1,6 +1,6 @@
 // セッション（グラフ・シナリオ・IP・ラウンドごとの結果）。計算は Worker（sim-wasm）が行い、ここは結果を保持する。
 import { create } from 'zustand';
-import { defaultForm, formFromConfig, presetMechanisms, toConfigJson, type PresetName, type ScenarioForm } from '../logic/config';
+import { defaultForm, formFromConfig, toConfigJson, type ScenarioForm } from '../logic/config';
 import { computePositions, type Positions } from '../logic/layout';
 import { sim } from '../worker/client';
 import type { BranchTreeJson, EventCols, GraphInfo, GraphOpts, IpInfo, McResultJson, OpName, Ops, ParamSpec, RoundSummary, ScenarioInfo } from '../worker/protocol';
@@ -19,7 +19,6 @@ interface SessionState {
   ready: boolean;
   busy: boolean;
   error: string | null;
-  specs: ParamSpec[];
   /** 推薦のスライダーの登録簿。 */
   recSpecs: ParamSpec[];
   /** 編集中の設定（適用するまで計算には反映されない）。 */
@@ -50,7 +49,6 @@ interface SessionState {
   init(): Promise<void>;
   setForm(patch: Partial<ScenarioForm>): void;
   setGraphOpts(patch: Partial<GraphOpts>): void;
-  applyPreset(name: PresetName): void;
   loadGraph(bytes: Uint8Array, name: string, opts?: Partial<GraphOpts>): Promise<void>;
   /** 編集中の設定でシナリオを作り直す（履歴は消える。INV-14）。 */
   applyForm(): Promise<void>;
@@ -112,9 +110,8 @@ export function createSessionStore() {
     ready: false,
     busy: false,
     error: null,
-    specs: [],
     recSpecs: [],
-    form: defaultForm([]),
+    form: defaultForm(),
     appliedJson: '',
     graphOpts: { ...DEFAULT_GRAPH_OPTS },
     graph: null,
@@ -125,9 +122,8 @@ export function createSessionStore() {
     graphBytes: null,
 
     async init() {
-      const specs = parse<ParamSpec[]>(await call('paramSpecs', {}));
       const recSpecs = parse<ParamSpec[]>(await call('recParamSpecs', {}));
-      set({ specs, recSpecs, form: defaultForm(specs), ready: true });
+      set({ recSpecs, form: defaultForm(), ready: true });
     },
 
     setForm(patch) {
@@ -136,11 +132,6 @@ export function createSessionStore() {
 
     setGraphOpts(patch) {
       set({ graphOpts: { ...get().graphOpts, ...patch } });
-    },
-
-    applyPreset(name) {
-      const { form, specs } = get();
-      set({ form: { ...form, mechanisms: presetMechanisms(name, specs) } });
     },
 
     loadConfig(cfg) {

@@ -22,7 +22,6 @@ type Handlers = { [K in OpName]: Handler<K> };
 
 const handlers: Handlers = {
   loadGraph: (s, a) => s.loadGraph(a.bytes, JSON.stringify(a.opts)),
-  paramSpecs: (s) => s.paramSpecs(),
   recParamSpecs: (s) => s.recParamSpecs(),
   recWaveTrace: (s) => s.recWaveTrace(),
   createScenario: (s, a) => s.createScenario(a.configJson),

@@ -1,4 +1,4 @@
-// 操作パネル（9.3）: グラフ設定 → シナリオ設定 → 機構 M1（paramSpecs から自動生成）→ プリセット → IP 選択 → メッセージ → 発信。
+// 操作パネル（9.3）: グラフ設定 → シナリオ設定 → 推薦（recParamSpecs から自動生成）→ IP 選択 → メッセージ → 発信。
 import { useEffect, useState } from 'react';
 import type { ScenarioForm } from '../logic/config';
 import { msgName } from '../logic/units';
@@ -6,7 +6,6 @@ import { usePlayback } from '../store/playback';
 import { applyAll, chooseIpAll, loadGraphAll, restartAll, stepAll } from '../store/actions';
 import { isDirty, useSession } from '../store/session';
 import { sim } from '../worker/client';
-import { MechanismEditor } from './MechanismEditor';
 import { RecommenderEditor } from './RecommenderEditor';
 import { RecWaveTable } from './RecWaveTable';
 
@@ -106,11 +105,6 @@ export function ControlPanel() {
         <Num label="実行 T（上限）" value={form.max_rounds} step="1" min={1} onChange={(v) => setForm({ max_rounds: v })} />
         <Num label="母集団シード" value={form.user_seed} step="1" min={0} onChange={(v) => setForm({ user_seed: v })} />
         <Num label="拡散シード" value={form.diffusion_seed} step="1" min={0} onChange={(v) => setForm({ diffusion_seed: v })} />
-      </details>
-
-      <details open>
-        <summary>拡張機構（M1）</summary>
-        <MechanismEditor store={useSession} />
       </details>
 
       <details open>

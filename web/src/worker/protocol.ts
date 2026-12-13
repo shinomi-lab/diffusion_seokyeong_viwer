@@ -30,7 +30,6 @@ export interface StepResult {
 /** 操作ごとの引数と戻り値。 */
 export interface Ops {
   loadGraph: { args: { bytes: Uint8Array; opts: GraphOpts }; res: string };
-  paramSpecs: { args: Record<string, never>; res: string };
   recParamSpecs: { args: Record<string, never>; res: string };
   recWaveTrace: { args: Record<string, never>; res: string };
   createScenario: { args: { configJson: string }; res: string };

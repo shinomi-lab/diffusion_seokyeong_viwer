@@ -54,7 +54,6 @@ h1 { font-size: 15px; margin: 0; letter-spacing: 0.02em; } h3 { font-size: 13px;
 .slider { display: block; margin: 4px 0; }
 .slider span { display: flex; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
 .slider input { width: 100%; }
-.presets { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
 .apply { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .confirm { border: 2px solid var(--warn); border-radius: var(--r-ctl); padding: 6px 8px; background: var(--card); display: flex; flex-direction: column; gap: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 8px; }
