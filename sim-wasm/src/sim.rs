@@ -12,7 +12,7 @@ use sim_api::groups::GroupSel;
 use sim_api::log::{Choice, EventColumns, IntMode};
 use sim_api::mc::{McMode, McSpec, run_mc};
 use sim_api::overview::{self, N_SECTORS, RadialLayout, Rings};
-use sim_api::params::{param_specs, rec_param_specs};
+use sim_api::params::rec_param_specs;
 use sim_api::session::{Scenario, Session};
 
 /// JS で扱える整数の上限（シード用）。
@@ -139,10 +139,6 @@ impl Sim {
         self.session = None;
         self.view = None;
         Ok(info.to_string())
-    }
-
-    pub fn param_specs(&self) -> Result<String, String> {
-        json(&param_specs())
     }
 
     /// 推薦のスライダーの登録簿（`recommender-v3-design.md` 5 章）。

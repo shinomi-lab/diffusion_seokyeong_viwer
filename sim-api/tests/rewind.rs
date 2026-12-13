@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use rand::RngCore;
-use sim_api::config::{MechanismConfig, ScenarioConfig};
+use sim_api::config::{RecommenderConfig, ScenarioConfig};
 use sim_api::export::{GraphMeta, ScenarioRecord, scenario_json};
 use sim_api::graph_io::*;
 use sim_api::log::Choice;
@@ -30,13 +30,16 @@ fn graph() -> LoadedGraph {
     .unwrap()
 }
 
-fn scenario(mech: bool) -> Arc<Scenario> {
+fn scenario(rec: bool) -> Arc<Scenario> {
     let mut cfg = ScenarioConfig::default();
     cfg.receipt_probability = 0.7;
     cfg.user_seed = 5;
     cfg.diffusion_seed = 11;
-    if mech {
-        cfg.mechanisms = MechanismConfig::balanced();
+    if rec {
+        cfg.recommender = RecommenderConfig {
+            enabled: true,
+            ..Default::default()
+        };
     }
     Arc::new(Scenario::new(graph(), cfg).unwrap())
 }
@@ -139,8 +142,8 @@ fn snap(s: &Session) -> Snap {
 
 #[test]
 fn rewind_then_replay_is_bit_identical() {
-    for mech in [false, true] {
-        let scn = scenario(mech);
+    for rec in [false, true] {
+        let scn = scenario(rec);
         let seq = seq20();
         let mut full = session(&scn);
         run(&mut full, &seq);
@@ -156,11 +159,11 @@ fn rewind_then_replay_is_bit_identical() {
             assert_eq!(
                 snap(&x),
                 snap(&reference),
-                "mech={mech} k={k}: 巻き戻し直後の状態"
+                "rec={rec} k={k}: 巻き戻し直後の状態"
             );
             // 残りを再生すると、元の最終状態に戻る
             run(&mut x, &seq[k as usize..]);
-            assert_eq!(snap(&x), full_snap, "mech={mech} k={k}: 再生後の状態");
+            assert_eq!(snap(&x), full_snap, "rec={rec} k={k}: 再生後の状態");
         }
     }
 }

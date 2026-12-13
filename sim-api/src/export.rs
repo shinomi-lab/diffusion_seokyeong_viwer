@@ -11,7 +11,7 @@ use crate::session::{Scenario, Session};
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum ExportError {
     #[error(
-        "拡張機構（M1）が有効なため、既存のバッチ実験用の設定は出せません。P3-5 の verify で検証してください"
+        "推薦が有効なため、既存のバッチ実験用の設定は出せません。P3-5 の verify で検証してください"
     )]
     BatchIncompatible,
     #[error("系列文字列を解析できません: {0}")]
@@ -265,7 +265,7 @@ pub fn batch_toml(
     diffusion_sample_size: u32,
 ) -> Result<String, ExportError> {
     let c = &scn.cfg;
-    if c.mechanisms.any_enabled() || c.recommender.enabled {
+    if c.recommender.enabled {
         return Err(ExportError::BatchIncompatible);
     }
     let mut s = String::new();

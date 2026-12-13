@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use sim_api::config::{MechanismConfig, ScenarioConfig};
+use sim_api::config::ScenarioConfig;
 use sim_api::graph_io::*;
 use sim_api::log::*;
 use sim_api::session::*;
@@ -56,10 +56,7 @@ fn message_and_round_limits() {
 #[test]
 fn session_is_deterministic() {
     let run = || {
-        let mut s = session(ScenarioConfig {
-            mechanisms: MechanismConfig::balanced(),
-            ..Default::default()
-        });
+        let mut s = session(ScenarioConfig::default());
         for r in 0..3 {
             s.step(Choice::Msg(r)).unwrap();
         }
@@ -106,7 +103,6 @@ fn kind_of_modes() {
 fn log_flags_are_consistent_with_cumulative_events() {
     let mut cfg = ScenarioConfig::default();
     cfg.receipt_probability = 0.8;
-    cfg.mechanisms = MechanismConfig::balanced();
     let mut s = session(cfg);
     for r in 0..6u8 {
         s.step(Choice::Msg(r % 6)).unwrap();
@@ -153,15 +149,15 @@ fn log_flags_are_consistent_with_cumulative_events() {
 }
 
 #[test]
-fn utilities_are_never_clamped() {
+fn utilities_follow_plain_ema_without_clamping() {
+    // 刺激がすべて 0.9 のとき、効用は u ← w·u + (1−w)·0.9 の移動平均のまま 0.9 に近づく（途中で切られない）。
+    // M1（口コミで効用が 1 を超える）は 2026-12-07 に廃止したので、効用は刺激の最大値 0.9 を超えない。
     let mut cfg = ScenarioConfig::default();
     cfg.receipt_probability = 1.0;
     for m in cfg.message_space.iter_mut() {
         m.internal_stimulus = 0.9;
         m.external_stimulus = 0.9;
     }
-    cfg.mechanisms.m1.enabled = true;
-    cfg.mechanisms.m1.kappa = 0.5;
     let mut s = session(cfg);
     for _ in 0..8 {
         s.step(Choice::Msg(0)).unwrap();
@@ -169,12 +165,13 @@ fn utilities_are_never_clamped() {
     let max = (0..s.log().n_rows())
         .flat_map(|r| s.log().row_u_int(r).iter().copied())
         .fold(f32::MIN, f32::max);
-    assert!(max > 1.0, "効用が 1 を超えて残る: {max}");
+    assert!(max > 0.5, "効用が刺激へ近づく: {max}");
+    assert!(max <= 0.9 + 1e-6, "刺激の最大値を超えない: {max}");
     let k = (0..300usize)
-        .find(|&k| s.log().row_u_int(8)[k] > 1.0)
+        .find(|&k| s.log().row_u_int(8)[k] > 0.5)
         .unwrap();
     let d = s.node_detail(k as u32);
-    assert!(d.u_int.iter().any(|&v| v > 1.0));
+    assert!(d.u_int.iter().any(|&v| v > 0.5));
     assert_eq!(d.u_int.len(), 9);
     assert!(d.ext_round.is_some());
     assert!(!d.received.is_empty());

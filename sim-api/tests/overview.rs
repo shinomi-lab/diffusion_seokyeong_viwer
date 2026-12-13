@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use rand::{Rng, SeedableRng, rngs::SmallRng};
 use sim_api::centrality::*;
-use sim_api::config::{MechanismConfig, ScenarioConfig};
+use sim_api::config::ScenarioConfig;
 use sim_api::graph_io::*;
 use sim_api::groups::*;
 use sim_api::log::*;
@@ -213,7 +213,6 @@ fn group_series_members_and_sizes() {
     let g = fixture();
     let mut cfg = ScenarioConfig::default();
     cfg.receipt_probability = 0.8;
-    cfg.mechanisms = MechanismConfig::balanced();
     let scn = Arc::new(Scenario::new(g, cfg).unwrap());
     let mut s = Session::new(scn, 0).unwrap();
     for r in 0..8u8 {

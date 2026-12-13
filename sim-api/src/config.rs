@@ -116,106 +116,7 @@ impl Default for MeanStimulus {
     }
 }
 
-macro_rules! mech_struct {
-    ($name:ident { $($f:ident : $t:ty = $d:expr),* }) => {
-        #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-        #[serde(default)]
-        pub struct $name { pub enabled: bool, $(pub $f: $t),* }
-        impl Default for $name {
-            fn default() -> Self { Self { enabled: false, $($f: $d),* } }
-        }
-    };
-}
-
-mech_struct!(M1 { kappa: f64 = 0.05 });
-// M5 複合感染（検討中のためコメントアウト。2026-10-20）
-// mech_struct!(M5 {
-//     eta: f64 = 0.25,
-//     n_max: u32 = 3
-// });
-// M2（摩耗）・M3（S 字反応）・M4（休止・忘却・投稿予算・m∅）は 2026-10-20 に廃止。
-// 古い記録（JSON）に `m2`〜`m5` のキーが残っていても、知らないキーとして無視して読める。
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
-pub struct MechanismConfig {
-    pub m1: M1,
-    // pub m5: M5,
-}
-
-/// 実効値。無効の機構は無効値になる。
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Mech {
-    pub kappa: f64,
-    // M5（検討中）
-    // pub eta: f64,
-    // pub n_max: u8,
-}
-
-impl Mech {
-    /// すべて無効（現行モデル）。
-    pub fn off() -> Self {
-        Self { kappa: 0.0 }
-    }
-}
-
-impl MechanismConfig {
-    /// 現行（すべて無効）。
-    pub fn off() -> Self {
-        Self::default()
-    }
-
-    /// 既定の強さで有効（要件書 6.6）。
-    pub fn balanced() -> Self {
-        let mut c = Self::default();
-        c.m1.enabled = true;
-        // c.m5.enabled = true;
-        c
-    }
-
-    /// 既定の `k` 倍（κ を k 倍）。
-    pub fn scaled(k: f64) -> Self {
-        let mut c = Self::balanced();
-        c.m1.kappa *= k;
-        // c.m5.eta *= k;
-        c
-    }
-
-    /// 実効値を作る。
-    pub fn effective(&self) -> Mech {
-        let mut m = Mech::off();
-        if self.m1.enabled {
-            m.kappa = self.m1.kappa;
-        }
-        // if self.m5.enabled {
-        //     m.eta = self.m5.eta;
-        //     m.n_max = self.m5.n_max.clamp(1, 255) as u8;
-        // }
-        m
-    }
-
-    pub fn any_enabled(&self) -> bool {
-        self.m1.enabled
-    }
-
-    fn validate(&self) -> Result<(), ConfigError> {
-        for &spec in params::param_specs() {
-            let range = spec.min.zip(spec.max);
-            let value = params::get_value(self, spec.id);
-            if let (Some((lo, hi)), Some(v)) = (range, value)
-                && !(lo..=hi).contains(&v)
-            {
-                return err(format!(
-                    "{} は {lo}〜{hi} の範囲である必要があります (実際: {v})",
-                    spec.id
-                ));
-            }
-        }
-        Ok(())
-    }
-}
-
-/// 推薦（Rモデル。`recommender-v3-design.md` 5 章）。拡張機構とは別の設定。既定は off（現行モデル）。
+/// 推薦（Rモデル。`recommender-v3-design.md` 5 章）。既定は off（現行モデル）。
 /// 2026-10-27 に、推薦の v1（基準）と v2（CF＋グラフ）は廃止した。
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct RecommenderConfig {
@@ -326,7 +227,6 @@ pub struct ScenarioConfig {
     pub user_seed: u64,
     pub user_index: u32,
     pub diffusion_seed: u64,
-    pub mechanisms: MechanismConfig,
     /// 推薦（古い記録にはキーが無く、off として読める）。
     pub recommender: RecommenderConfig,
 }
@@ -359,7 +259,6 @@ impl Default for ScenarioConfig {
             user_seed: 0,
             user_index: 0,
             diffusion_seed: 0,
-            mechanisms: MechanismConfig::off(),
             recommender: RecommenderConfig::default(),
         }
     }
@@ -374,10 +273,6 @@ impl ScenarioConfig {
     pub fn from_json(s: &str) -> Result<Self, ConfigError> {
         serde_json::from_str(s)
             .map_err(|e| ConfigError::Message(format!("設定の読み込みに失敗しました: {e}")))
-    }
-
-    pub fn mech(&self) -> Mech {
-        self.mechanisms.effective()
     }
 
     pub fn messages(&self) -> Vec<Message> {
@@ -421,7 +316,6 @@ impl ScenarioConfig {
             .validate("internal_parameters", mi)?;
         self.external_parameters
             .validate("external_parameters", me)?;
-        self.mechanisms.validate()?;
         self.recommender.validate()?;
         if let Some(n) = n_nodes {
             let bytes = n as u64 * (self.max_rounds as u64 + 1) * LOG_BYTES_PER_NODE_ROUND;

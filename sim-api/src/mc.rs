@@ -93,7 +93,6 @@ pub fn run_trial(
 ) {
     out.clear();
     let mut pop = scn.initial.clone();
-    let mech = scn.mech;
     // 推薦専用の乱数は試行ごとに作る。拡散の乱数の複製から種を取るので、拡散の乱数は消費しない（INV-W2）。
     let rc = &scn.cfg.recommender;
     let mut rec_rng = crate::recommend::rec_rng(rand::RngCore::next_u64(&mut rng.clone()));
@@ -108,7 +107,6 @@ pub fn run_trial(
             scratch,
             ip,
             &scn.messages[id as usize],
-            &mech,
             rc.enabled.then_some(rc),
             rc.enabled.then_some(WaveCtx {
                 rng: &mut rec_rng,

@@ -60,20 +60,11 @@ pub fn cases<'a>(graph: &'a [u8]) -> Vec<GoldenCase<'a>> {
             ip: 0,
             sequence: &[0, 5, 2, 2, 4, 1, 3, 0],
         },
-        GoldenCase {
-            name: "balanced",
-            graph,
-            config_json: r#"{"receipt_probability":0.6,"user_seed":3,"diffusion_seed":7,
-                "mechanisms":{"m1":{"enabled":true}}}"#,
-            ip: 17,
-            sequence: &[0, 0, 3, 2, 5, 5, 1, 4, 2, 1, 0, 3],
-        },
         // 推薦 on・Rモデル（T-W07）。R3（μ = 0.5）も通し、ラウンドごとの推薦の推移も記録に入れる
         GoldenCase {
             name: "wave",
             graph,
             config_json: r#"{"receipt_probability":0.6,"user_seed":3,"diffusion_seed":7,
-                "mechanisms":{"m1":{"enabled":true}},
                 "recommender":{"enabled":true,"method":"wave","eps":1.0,"mu":0.5}}"#,
             ip: 17,
             sequence: &[0, 1, 3, 0, 5, 1, 1, 0, 2, 3, 0, 1],

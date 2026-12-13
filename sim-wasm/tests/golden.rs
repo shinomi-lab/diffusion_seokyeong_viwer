@@ -6,7 +6,6 @@ use wasm_bindgen_test::*;
 
 const GRAPH: &[u8] = include_bytes!("../../spec/fixtures/random300.txt");
 const GOLDEN_OFF: &str = include_str!("../../spec/fixtures/golden_off.json");
-const GOLDEN_BALANCED: &str = include_str!("../../spec/fixtures/golden_balanced.json");
 const GOLDEN_WAVE: &str = include_str!("../../spec/fixtures/golden_wave.json");
 
 fn check(name: &str, golden: &str) {
@@ -42,12 +41,6 @@ fn check(name: &str, golden: &str) {
 #[test]
 fn golden_off() {
     check("off", GOLDEN_OFF);
-}
-
-#[wasm_bindgen_test]
-#[test]
-fn golden_balanced() {
-    check("balanced", GOLDEN_BALANCED);
 }
 
 #[wasm_bindgen_test]

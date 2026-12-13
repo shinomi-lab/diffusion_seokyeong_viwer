@@ -85,11 +85,6 @@ impl Simulator {
         self.inner.load_graph(bytes, opts_json).map_err(e)
     }
 
-    #[wasm_bindgen(js_name = paramSpecs)]
-    pub fn param_specs(&self) -> Result<String, JsValue> {
-        self.inner.param_specs().map_err(e)
-    }
-
     #[wasm_bindgen(js_name = recParamSpecs)]
     pub fn rec_param_specs(&self) -> Result<String, JsValue> {
         self.inner.rec_param_specs().map_err(e)

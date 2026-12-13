@@ -2,9 +2,9 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 版 | 1.1（2026-10-20。拡張機構を M1 のみに整理。15.4 参照。1.0 は 2026-10-02） |
+| 版 | 1.2（2026-12-07。拡張機構 M1 を廃止。15.5 参照。1.1 は 2026-10-20、1.0 は 2026-10-02） |
 | 読み手 | ターミナルの Claude Code。人間が読んでもよい |
-| 元資料 | 「情報拡散ライブビューア 企画・要件定義書」（Claude Docs, rev 57）。要件 ID（F01〜F19、N01〜N09、M1〜M6）は同書のものをそのまま使う。**ただし M2〜M5 は 2026-10-20 に廃止・保留にした（15.4）。同書の 6.5・6.6 の M2〜M5 の記述は無効** |
+| 元資料 | 「情報拡散ライブビューア 企画・要件定義書」（Claude Docs, rev 57）。要件 ID（F01〜F19、N01〜N09、M1〜M6）は同書のものをそのまま使う。**ただし M1〜M5 はすべて廃止・保留にした（M2〜M5 は 2026-10-20、M1 は 2026-12-07。15.4・15.5）。同書の 6.5・6.6 の機構の記述は無効** |
 | 位置づけ | 要件書は「何を作るか」、本書は「どう作るか」。両者が食い違うときは **15.1 の差分表 → 本書 → 要件書** の順に優先する |
 | 検証状況 | 本書の ✔検証済み と書いた項目は、サンドボックスで実コードを動かして確かめた（付録 B）。それ以外は設計上の判断であり、実装時にテストで確かめること |
 
@@ -43,10 +43,10 @@ ls test/                             # runner のテストが参照するグラ�
 
 ## 1. 作るものの要約
 
-- **目的**: 現行の Rust 拡散シミュレーションに拡張機構 M1（購入者の口コミ）を重ね、「IP を選ぶ → 用意したメッセージを選ぶ → 発信 → 伝播を再生して見る」を 1 ラウンドずつ手で回せる探索・可視化アプリを作る。
+- **目的**: 現行の Rust 拡散シミュレーション（と推薦チャネル）を土台に、「IP を選ぶ → 用意したメッセージを選ぶ → 発信 → 伝播を再生して見る」を 1 ラウンドずつ手で回せる探索・可視化アプリを作る。
 - **成果物は 2 つ**: Web 版（Rust→WASM＋TypeScript）とデスクトップ版（Rust＋egui）。計算の窓口 `sim-api` と、画面の仕様（11 章）を共有し、画面の実装は別々に行う。
-- **やらない**: M2〜M4（廃止）、M5（検討中。コードはコメントアウト）、M6（適応方策）、系列の全探索、ログイン・サーバ、実 SNS への接続。
-- **この版の最重要要件**: 拡張機構をすべて無効にしたとき、既存の Rust バッチ（`core::diffusion`）と**ビット単位で同じ結果**になること（N01）。
+- **やらない**: M1〜M4（廃止）、M5（検討中。コードは M1 と同じ土台に載っていたので、2026-12-07 に一緒に削除した）、M6（適応方策）、系列の全探索、ログイン・サーバ、実 SNS への接続。
+- **この版の最重要要件**: 推薦を無効にしたとき、既存の Rust バッチ（`core::diffusion`）と**ビット単位で同じ結果**になること（N01）。
 
 ```
                  ┌────────────────────┐        ┌──────────────────────┐
@@ -59,7 +59,7 @@ ls test/                             # runner のテストが参照するグラ�
                  └─────────┬──────────┘                   │
                            └──────────────┬────────────────┘
                                  ┌────────▼─────────┐
-                                 │ sim-api (lib)    │  M1 / トレース / 状態ログ / MC
+                                 │ sim-api (lib)    │  推薦 / トレース / 状態ログ / MC
                                  └───┬────────┬─────┘
                        sim-core(=core)│        │graph-lib
                        ┌─────────────▼┐  ┌────▼────────┐
@@ -79,7 +79,7 @@ ls test/                             # runner のテストが参照するグラ�
 | ★ウェーブとリングは別物 | 伝播は確率的なので、距離 2 のノードが wave 4 で受信することも、受信しないこともある | — |
 | 内部活性 | 受信時の内部効用が正（シェアできる状態）。何度でも成立しうる | `int_fired` / `EVER_INT` |
 | 外部活性 | 外部効用が初めて正になった（外部行動）。生涯 1 回 | `ext_fired` / `EVER_EXT` |
-| 強さ 0／無効値 | 機構を無効にする値（M1: κ=0）。このとき現行モデルに戻る | `Mech::off()` |
+| 無効値 | 推薦を無効にする値（`enabled = false`、または ε=0）。このとき現行モデルに戻る | `RecommenderConfig::default()` |
 | 系列文字列 | メッセージ番号を 16 進 1 桁で並べた文字列。**左端がラウンド 1** | `Sequence::to_string` |
 | 較正 T | 反応性の分布の scale（`1/(β·T)`）に使う T。実行 T とは別の設定項目 | `calibration_rounds`（既定 5） |
 | 実行 T | 実際に回すラウンド数の上限 | `max_rounds`（既定 50） |
@@ -97,7 +97,7 @@ ls test/                             # runner のテストが参照するグラ�
 | ID | 規則 | 理由・補足 | 検査 |
 | --- | --- | --- | --- |
 | INV-01 | `core/` `runner/` `graph-lib/` `util/` `src/` の既存ファイルを変更しない。ルート `Cargo.toml` の `members` 追加のみ許す | バッチ結果の再現性。graph-lib は独立リポジトリの可能性がある | `git diff --stat` に既存ファイルが出ない |
-| INV-02 | 機構を無効にしたとき、`sim-api` の結果は `core::diffusion::monte_carlo_average` と**ビット一致**する（合計値・効用・乱数列の位置まで） | N01 | T-01, T-02, T-07 |
+| INV-02 | 推薦を無効にしたとき、`sim-api` の結果は `core::diffusion::monte_carlo_average` と**ビット一致**する（合計値・効用・乱数列の位置まで） | N01 | T-01, T-02 |
 | INV-03 | `sim-api` の乱数は `SimRng = rand_xoshiro::Xoshiro256PlusPlus` だけを使う。`SmallRng` / `StdRng` / `thread_rng` / `usize` の乱数抽出（`random_range` 等）を使わない | `SmallRng` は 32bit（WASM）で別アルゴリズム（Xoshiro128++）になる。✔検証済み：Xoshiro256PlusPlus は 64bit の `SmallRng` と乱数列が一致する | T-04 |
 | INV-04 | 辺ごとに**必ず 1 回** `rng.random::<f64>()` を引く。受信済みの隣人に対しても引く（`&&` による短絡禁止）。（M3 を廃止したので、追加で引く乱数はない） | 乱数列がずれると過去の結果と一致しない（既存コードの NOTE と同じ理由） | T-01 |
 | INV-05 | 処理順を固定する。`curr` は `Vec` を `pop`（後入れ先出し）、`successors` は昇順、`next` への追加順は**初回受信の順** | RNG の対応関係が変わらないようにする | T-01 |
@@ -109,7 +109,7 @@ ls test/                             # runner のテストが参照するグラ�
 | INV-11 | `HashMap` / `HashSet` の反復順序に依存しない。必要なら `BTreeMap` か `Vec` を使う | 決定性 | レビュー |
 | INV-12 | 較正 T（`calibration_rounds`）と実行 T（`max_rounds`）を別の設定にする。反応性の scale は `1/(β·calibration_rounds)` | T を変えると集団が変わる落とし穴（研究メモ） | T-03 |
 | INV-13 | IP は受信しない。IP の状態は更新しない。IP は常にシェアする（1 ウェーブ目の送信元） | 既存仕様 | T-01 |
-| INV-14 | 機構や反応性の設定を変えたら、セッションを**作り直す**（履歴は消える旨を UI で確認する）。途中で強さだけ変えない | 履歴が現在の設定と矛盾するのを防ぐ | T-15 |
+| INV-14 | 推薦や反応性の設定を変えたら、セッションを**作り直す**（履歴は消える旨を UI で確認する）。途中で強さだけ変えない | 履歴が現在の設定と矛盾するのを防ぐ | T-15 |
 | INV-15 | 状態の効用に上限や丸めを設けない（1 を超えてよい）。ログや表示用の `f32` 変換でも上限を付けない | 要件 F10・F19 | T-13 |
 
 ---
@@ -149,11 +149,11 @@ ls test/                             # runner のテストが参照するグラ�
 │  ├─ src/
 │  │   ├─ lib.rs
 │  │   ├─ rng.rs           # SimRng
-│  │   ├─ config.rs        # ScenarioConfig, MechanismConfig
-│  │   ├─ params.rs        # ParamSpec 登録簿・プリセット
+│  │   ├─ config.rs        # ScenarioConfig, RecommenderConfig
+│  │   ├─ params.rs        # ParamSpec 登録簿（推薦）
 │  │   ├─ graph_io.rs      # グラフ読み込み（構文検査つき）
 │  │   ├─ csr.rs           # Csr（辺の順序を保つ）
-│  │   ├─ node.rs          # NodeState, contact（M1。M5 はコメントアウト）
+│  │   ├─ node.rs          # NodeState, contact
 │  │   ├─ population.rs    # Population, 母集団の生成（バッチと同じ乱数の使い方）
 │  │   ├─ engine.rs        # run_round, rest_round, Observer
 │  │   ├─ session.rs       # Session, Choice, RoundSummary, BranchTree
@@ -250,8 +250,8 @@ rustflags = ["--cfg", 'getrandom_backend="wasm_js"']
 | モジュール | 役割 | 主な公開物 | 担当タスク |
 | --- | --- | --- | --- |
 | `rng` | 乱数の型を 1 か所で決める | `SimRng`, `rng_from_seed` | P0-2 |
-| `config` | 設定の型と検証 | `ScenarioConfig`, `MechanismConfig`, `Mech` | P0-3 |
-| `params` | 画面が自動生成するための登録簿とプリセット | `ParamSpec`, `param_specs()`, `MechanismConfig::{off, balanced, scaled}` | P0-3 |
+| `config` | 設定の型と検証 | `ScenarioConfig`, `RecommenderConfig` | P0-3 |
+| `params` | 画面が自動生成するための登録簿（推薦） | `ParamSpec`, `rec_param_specs()` | P0-3 |
 | `graph_io` | グラフの読み込み。構文エラーを `Result` で返す | `GraphSource`, `LoadedGraph`, `load_graph` | P0-4 |
 | `csr` | 辺の順序を保った高速な隣接表 | `Csr` | P0-4 |
 | `node`, `population` | ノード状態、`contact`、母集団の生成 | `NodeState`, `Population`, `sample_population` | P0-5 |
@@ -306,22 +306,11 @@ pub struct ScenarioConfig {
     pub user_seed: u64,                        // 母集団の生成シード（バッチの user_sampling.seed）
     pub user_index: u32,                       // 母集団の番号（バッチの us_id）
     pub diffusion_seed: u64,                   // カスケード乱数のシード（バッチは 0 固定）
-    pub mechanisms: MechanismConfig,
+    pub recommender: RecommenderConfig,        // 推薦（Rモデル）。既定は off。recommender-v3-design.md 5 章
 }
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct MechanismConfig {
-    pub m1: M1 /* enabled, kappa */,
-    // pub m5: M5 /* enabled, eta, n_max */,   // 検討中のためコメントアウト（15.4）
-}
-
-/// 実効値。無効の機構は無効値（κ=0）になる。
-#[derive(Clone, Copy, Debug)]
-pub struct Mech { pub kappa: f64 /*, pub eta: f64, pub n_max: u8（M5。検討中） */ }
-impl MechanismConfig { pub fn effective(&self) -> Mech { /* ... */ } }
 ```
 
-- 旧版（1.0）にあった `m2`〜`m4`、`ScenarioConfig.horizon`（計画ラウンド数）、投稿予算の整数計算は、2026-10-20 に廃止した（15.4）。古い設定・記録の JSON にこれらのキーが残っていても、知らないキーとして無視して読める。
+- 旧版（1.0）にあった `mechanisms`（`m1`〜`m5`）、`ScenarioConfig.horizon`（計画ラウンド数）、投稿予算の整数計算は、2026-10-20 に廃止した（15.4・15.5）。古い設定・記録の JSON にこれらのキーが残っていても、知らないキーとして無視して読める。
 - `MeanStimulus::Auto` は `MessageSpace::internal_mean_stimulus()` / `external_mean_stimulus()` と**同じ計算**を使う（6 個なら 0.8/6 ≈ 0.1333…）。要件書の「0.133」は丸めた表示で、実装では丸めない。
 
 ### 7.3 カスケード（`engine::run_round`）
@@ -354,7 +343,7 @@ pub struct ReceiveEvent {
 
 pub fn run_round<O: Observer>(
     csr: &Csr, p: f64, pop: &mut Population, sc: &mut Scratch,
-    ip: u32, _msg_id: u8, msg: &Message, mech: &Mech, round: u32,
+    ip: u32, _msg_id: u8, msg: &Message, round: u32,
     rng: &mut SimRng, obs: &mut O,
 ) -> RoundCounts {
     sc.rcvd.fill(false); sc.recv_wave.fill(NONE);
@@ -404,17 +393,14 @@ pub fn run_round<O: Observer>(
 
 旧版にあった `apply_forgetting`（M4 の忘却）と `rest_round`（m∅）は、2026-10-20 に廃止した（15.4）。`Session::step` は `run_round` を呼ぶだけである。
 
-### 7.4 `NodeState::contact`（M1 の置き場所）
+### 7.4 `NodeState::contact`
 
 処理の順序は**この順番で固定**する。
 
 ```rust
 impl NodeState {
     #[inline]
-    pub fn contact(&mut self, msg: &Message, _n_arr: u8, m: &Mech) -> (bool, bool) {
-        // M5 複合感染（検討中のためコメントアウト）: 同じウェーブで届いた経路の数 n（上限 n_max）で刺激を強める。
-        // let scale = if m.eta != 0.0 { 1.0 + m.eta * (_n_arr.min(m.n_max) as f64 - 1.0) } else { 1.0 };
-        // let (s_i, s_e) = (msg.internal_stimulus * scale, msg.external_stimulus * scale);
+    pub fn contact(&mut self, msg: &Message, _n_arr: u8) -> (bool, bool) {
         let (s_i, s_e) = (msg.internal_stimulus, msg.external_stimulus);
         // 効用更新（INV-06: 評価順を変えない）
         self.u_int = self.w_int * self.u_int + (1.0 - self.w_int) * s_i;
@@ -422,8 +408,6 @@ impl NodeState {
         // 外部の判定（生涯 1 回）
         let mut ext_fired = false;
         if !self.ext_done && decide(self.u_ext) { self.ext_done = true; ext_fired = true; }
-        // M1 口コミ: 外部行動が成立した瞬間に 1 回だけ、内部効用へ κ を加える（内部の判定より前）
-        if ext_fired && m.kappa != 0.0 { self.u_int += m.kappa; }
         // 内部の判定（毎回）
         let int_fired = decide(self.u_int);
         self.flags |= EVER_RECV | if int_fired { EVER_INT } else { 0 } | if ext_fired { EVER_EXT } else { 0 };
@@ -438,12 +422,9 @@ pub fn decide(u: f64) -> bool {
 }
 ```
 
-| 機構 | 無効値 | 注意（実装時に確認） |
-| --- | --- | --- |
-| M1 κ | 0 | 要件書は「外部決定の成立時に内部効用へ κ を加える」としか書いていない。本書は **内部の判定の前**に加えると決めた（購入者がその場でシェアできる。ユーザー確認済み、15.3 の Q5）。κ は 1 回だけ（外部行動は生涯 1 回） |
-| M5 η, n_max（検討中） | 0, 1 | コメントアウト中。`n_arr` はその**ウェーブ内**で、そのノードに届いた（確率で成功した）送信元の数。再検討するときは、複数到達の扱い（刺激の強化か、到達回数ぶんの更新か、ラウンドをまたぐ累積か）から決める（15.4） |
+`_n_arr` はそのウェーブ内で、そのノードに届いた（確率で成功した）送信元の数。いまは更新に使わない（複合感染 M5 を再検討するときの材料として数え続けている。再検討するときは、複数到達の扱い（刺激の強化か、到達回数ぶんの更新か、ラウンドをまたぐ累積か）から決める。15.4）。
 
-M1 の κ で、効用が刺激の定義域 [-1, 1] を超えうるが、`sim-api` の更新式は範囲を検査しない（既存の `debug_assert` は `core` 側の型の話で、ここでは使わない）。
+効用は刺激の指数移動平均なので、刺激が [-1, 1] に入っている限り、効用も [-1, 1] を出ない（M1 の κ で 1 を超えていた旧仕様は 2026-12-07 に廃止。15.5）。更新式は範囲を検査しない。
 
 ### 7.5 ノード状態の分類（`log.rs`）
 
@@ -493,7 +474,7 @@ pub fn sample_population(cfg: &ScenarioConfig, n_nodes: usize, mean_int: f64, me
 pub enum Choice { Msg(u8) }   // m∅（Rest）は 2026-10-20 に廃止
 
 pub struct Scenario {            // 変更されない。Arc で共有
-    pub graph: LoadedGraph, pub cfg: ScenarioConfig, pub mech: Mech,
+    pub graph: LoadedGraph, pub cfg: ScenarioConfig,
     pub mean_int: f64, pub mean_ext: f64, pub initial: Population,
 }
 
@@ -694,7 +675,7 @@ pub fn batch_row_rng(diffusion_seed: u64, num_ips: usize, num_seqs: u64,
 | シナリオ記録 | JSON | `{ "version": 1, "graph": {hash, n_nodes, n_edges, directed, transposed, source_name}, "config": <ScenarioConfig>, "ip": {id, label}, "branch_tree": [{id, parent, round, choice}], "active_path": [id…], "sequence": "03102" }`。`sequence` は左端がラウンド 1 |
 | ラウンド別結果 | CSV | 列（この順）: `round, msg, new_share, new_xact, cum_xact, received, mean_u_int, mean_u_ext, p10_u_int, p50_u_int, p90_u_int, p10_u_ext, p50_u_ext, p90_u_ext, mean_u_int_all, mean_u_ext_all`。`mean_*`・分位点は受信済みノードについて、`*_all` は IP 以外の全ノードについて。`msg` は `0`〜`5` または `-` |
 | ノード別イベント | CSV（desktop は Parquet も） | 列: `round, wave, node, node_label, from, from_label, u_int, u_ext, kind`（`kind` は `NodeKind` の名前） |
-| バッチ用 TOML | TOML | 機構がすべて無効のときだけ、既存の `runner brute-force` が読める形式で出す（`message_space`、`num_rounds`、`receipt_probability`、`internal_parameters`、`external_parameters`、`graph`、`ip_sampling`、`user_sampling`、`diffusion_sample_size`）。**機構が 1 つでも有効なら `Err(BatchIncompatible)`**。有効なときの検証は P3-5 の `verify` サブコマンドで行う（15.1 の D2） |
+| バッチ用 TOML | TOML | 推薦が無効のときだけ、既存の `runner brute-force` が読める形式で出す（`message_space`、`num_rounds`、`receipt_probability`、`internal_parameters`、`external_parameters`、`graph`、`ip_sampling`、`user_sampling`、`diffusion_sample_size`）。**推薦が有効なら `Err(BatchIncompatible)`**。有効なときの検証は P3-5 の `verify` サブコマンドで行う（15.1 の D2） |
 
 Parquet は `sim-api` では作らない（INV-10）。`desktop` が `arrow-array`・`parquet` で行に変換する。
 
@@ -711,7 +692,6 @@ Parquet は `sim-api` では作らない（INV-10）。`desktop` が `arrow-arra
 | メソッド（JS 名） | 引数 | 返り値 | 対応する sim-api |
 | --- | --- | --- | --- |
 | `loadGraph` | `bytes: Uint8Array`, `optsJson: string`（`format`, `gzip`, `directed`, `transposed`） | `string`（JSON: ノード数、辺数、ハッシュ、警告） | `graph_io::load_graph` |
-| `paramSpecs` | — | `string`（JSON: `ParamSpec[]`） | `params::param_specs` |
 | `createScenario` | `configJson: string` | `string`（JSON: 検証済み設定、平均刺激、較正値の要約） | `Scenario` の作成 |
 | `centralityRanking` | `metric: string`（`degree`/`pagerank`/`vc`）, `top: number`, `vcCsv?: string` | `Uint32Array`（ノード番号を順位順） | `centrality` |
 | `setIp` | `node: number` | `string`（JSON: リングの大きさ、到達不能数） | `Session::new`, `compute_rings`, `radial_layout` |
@@ -772,7 +752,7 @@ web/
 | 部品 | 責務 | 主な入力 | 対応 F |
 | --- | --- | --- | --- |
 | `Toolbar` | グラフの読み込み、設定の保存・読み込み、書き出し、現在ラウンド／T の表示 | — | F01, F14 |
-| `ControlPanel` | 上から順に、グラフ設定（形式・gz・有向・`transposed`）、シナリオ設定（β・γ・受信確率・シード・較正 T・実行 T）、機構 M1（オン・オフとスライダー。`paramSpecs` から自動生成）、プリセット（「現行（すべて無効）」「既定」「既定の2倍」）、IP 選択（順位表またはクリック）、メッセージパレット（m0〜m5）、「発信」 | `paramSpecs`, `centralityRanking` | F02〜F05, F16 |
+| `ControlPanel` | 上から順に、グラフ設定（形式・gz・有向・`transposed`）、シナリオ設定（β・γ・受信確率・シード・較正 T・実行 T）、推薦（オン・オフとスライダー。`recParamSpecs` から自動生成）、IP 選択（順位表またはクリック）、メッセージパレット（m0〜m5）、「発信」 | `recParamSpecs`, `centralityRanking` | F02〜F05, F16 |
 | `NetworkView` | ネットワーク表示、再生、ノード・リング・扇形のクリック、パン・ズーム、縮小地図 | `RadialLayout`, `everFlags`, イベント列 | F06, F07, F11 |
 | `NodeDetail` | 「ノード」「ノード群」のタブ。単一ノードの効用の折れ線、群の平均推移と帯 | `nodeDetail`, `groupSeries` | F10, F19 |
 | `RoundChart` | ラウンド別の時系列（新規シェア数、新規外部行動者数、累積外部行動者数、効用の平均と分位点） | `RoundSummary[]` | F08 |
@@ -832,7 +812,7 @@ function stateAtWave(everBefore: Uint8Array, ev: Events, k: number | -1, intMode
 
 ### 9.8 P1 の完了判定（要件書 11 章に対応）
 
-「すべて無効」「既定」「既定の2倍」の 3 水準で、同じ IP・同じ系列・同じシードを流し比べられること。比較の記録は、水準ごとにシナリオ記録 JSON とラウンド別 CSV を書き出して残す。これで M1 の既定の強さ（12.1）を確認・調整する。
+同じ IP・同じ系列・同じシードで、推薦の off と on を流し比べられること。（M1 の強さ 3 水準の流し比べ `npm run compare` は、M1 の廃止に伴い 2026-12-07 に削除した。過去の記録は `docs/p1-compare.md` に残す。）
 
 ---
 
@@ -933,7 +913,7 @@ desktop/src/
 
 形式は TOML（ファイル）と JSON（Web の API）。キー名は同じ。既存の `runner` の設定ファイルを読んだときは、`graph`・`ip_sampling`・`user_sampling`・`diffusion_sample_size`・`num_rounds` など**未知のキーを無視**する（`serde` の既定の動作。`deny_unknown_fields` を付けない）。欠けているキーは下の既定値になる（T-06）。
 
-### 12.1 試作の既定（6 個のメッセージ＋機構の既定）
+### 12.1 試作の既定（6 個のメッセージ）
 
 ```toml
 # scenario.toml（試作の既定）
@@ -959,17 +939,9 @@ external_parameters = { beta = 0.8, gamma = 0.6, initial_utility = -1.0 }
 [mean_stimulus]
 mode = "auto"                 # メッセージ空間の平均。"manual" のとき internal / external を指定
 
-[mechanisms.m1]  enabled = true   kappa = 0.05
-# M2〜M4 は廃止（2026-10-20）。M5（eta・n_max）は検討中のため、設定項目もコメントアウト
+# 拡張機構（mechanisms.*）は廃止（M2〜M4: 2026-10-20、M1: 2026-12-07）。古い記録に残っていても無視して読める
+# 推薦は [recommender]（既定は off。recommender-v3-design.md 5 章）
 ```
-
-プリセット（`MechanismConfig` の関数。画面のボタンに対応）:
-
-| プリセット | 内容 |
-| --- | --- |
-| 現行（すべて無効） | 5 つとも `enabled = false`（無効値）。バッチと一致する（INV-02） |
-| 既定 | 上の TOML の値（要件書 6.6） |
-| 既定の2倍 | κ を 2 倍（0.05 → 0.10）（15.1 の D8） |
 
 ### 12.2 検証規則（`ScenarioConfig::validate`）
 
@@ -979,19 +951,15 @@ mode = "auto"                 # メッセージ空間の平均。"manual" のと
 | `receipt_probability` | [0, 1] |
 | `calibration_rounds`・`max_rounds` | ≥ 1 |
 | `internal/external_parameters` | `beta>0`、`gamma>0`、`gamma<beta`、`initial_utility ∈ [-1,1]`、平均刺激との差が 0 でない |
-| 機構の値 | `ParamSpec` の `min`〜`max` の範囲内 |
+| 推薦の値 | `ParamSpec`（`rec_param_specs()`）の `min`〜`max` の範囲内。`phi_max ≥ tau` |
 | ログの大きさ | `n_nodes × (max_rounds + 1) × 9 B ≤ 1 GiB`（7.7） |
 | `user_seed`・`diffusion_seed` | 2^53 未満（JS で扱えるように） |
 
-### 12.3 `ParamSpec` 登録簿（`params::param_specs()` の内容）
+### 12.3 `ParamSpec` 登録簿
 
-画面は、この登録簿から機構のスライダーを**自動生成**する（N07。新しい機構を足すときは、ここに 1 行足すだけで画面に出る）。`off` は無効値、`default` は 6.6 の既定。
+画面は、推薦の登録簿 `params::rec_param_specs()`（項目は `recommender-v3-design.md` 5 章）からスライダーを**自動生成**する（N07。項目を足すときは、ここに 1 行足すだけで画面に出る）。`off` は無効値、`default` は既定。
 
-| id | 機構 | 表示名 | 型 | min | max | step | default | off |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `m1.kappa` | M1 購入者の口コミ | κ（外部行動時に内部効用へ加える値） | f64 | 0 | 0.5 | 0.01 | 0.05 | 0 |
-| （廃止） | M2 摩耗・M3 S 字反応・M4 休止・忘却（`m2.rho`、`m3.sigma`、`m4.lambda`、`m4.budget_ratio`、`m4.allow_rest`） | 2026-10-20 に削除 | — | — | — | — | — | — |
-| （検討中） | M5 複合感染（`m5.eta`、`m5.n_max`） | コードはコメントアウト。戻すときは行を足す | — | — | — | — | — | — |
+拡張機構の登録簿 `param_specs()`（`m1.kappa`）は、M1 の廃止に伴い 2026-12-07 に削除した（15.5）。
 
 ---
 
@@ -1001,22 +969,21 @@ mode = "auto"                 # メッセージ空間の平均。"manual" のと
 
 | ID | 内容 | 場所 | 要件 |
 | --- | --- | --- | --- |
-| T-01 | **カスケードの一致**: ランダムグラフ（ノード 40〜280、出次数 1〜6、60 種）× 受信確率 {0.3, 0.5, 1.0} × シード 5 種 × 8 ラウンドで、`engine::run_round`（機構なし）と `core::diffusion::diffuse` を並べて回し、毎ラウンド、`(n_xact, n_share, n_waves)` と**全ノードの効用（`to_bits`）・外部行動フラグ・乱数の次の出力**が一致する。既存側は `SmallRng`、`sim-api` 側は `SimRng`（64bit ホストでのみ実行）。付録 B-3 のプロトタイプがそのまま雛形 | `sim-api/tests/parity_core.rs` | N01, INV-02〜07 |
-| T-02 | **MC の一致**: `run_mc(Sequential)`（機構なし）と `core::diffusion::monte_carlo_average` が、同じ rng・試行数・系列（6 個のメッセージから数通り）で `total_xact_mean`・`total_share_mean` を**ビット一致**で返す | `sim-api/tests/parity_core.rs` | N01 |
+| T-01 | **カスケードの一致**: ランダムグラフ（ノード 40〜280、出次数 1〜6、60 種）× 受信確率 {0.3, 0.5, 1.0} × シード 5 種 × 8 ラウンドで、`engine::run_round` と `core::diffusion::diffuse` を並べて回し、毎ラウンド、`(n_xact, n_share, n_waves)` と**全ノードの効用（`to_bits`）・外部行動フラグ・乱数の次の出力**が一致する。既存側は `SmallRng`、`sim-api` 側は `SimRng`（64bit ホストでのみ実行）。付録 B-3 のプロトタイプがそのまま雛形 | `sim-api/tests/parity_core.rs` | N01, INV-02〜07 |
+| T-02 | **MC の一致**: `run_mc(Sequential)` と `core::diffusion::monte_carlo_average` が、同じ rng・試行数・系列（6 個のメッセージから数通り）で `total_xact_mean`・`total_share_mean` を**ビット一致**で返す | `sim-api/tests/parity_core.rs` | N01 |
 | T-02b | **バッチの 1 行の再現**: runner と同じ三重ループ（us_id → IP の位置 → 系列番号。7.12）で子の乱数を順に派生させたものと、`batch_row_rng` の返り値が、数通りの `(us_id, ip_pos, seq_index)` で一致する。その乱数を `run_mc(Sequential)` に渡した結果が、同じ乱数を `monte_carlo_average` に渡した結果と一致する | `sim-api/tests/parity_core.rs` | N01 |
 | T-03 | **母集団の一致**: 複数の `(user_seed, user_index, β, γ, 較正 T, 平均刺激)` で、`sample_population` の `w_int`・`w_ext` が、`runner::brute_force::config::DecisionParameters::sample_iter::<DecisionAny>`（`SmallRng`、`user_sampling` と同じ `from_rng` の派生）の `weight()` と**ビット一致**する。外部側も `DecisionAny` を型引数にして `weight()` で比べる（`DecisionOnce` に取得関数がないため） | `sim-api/tests/parity_runner.rs`（`runner` を dev-dependency） | N01, INV-12 |
 | T-04 | **乱数の同値**: 64bit ホストで、`SimRng` と `SmallRng` が (a) `seed_from_u64` 後の `next_u64` 1000 個、(b) `from_rng` で派生した子の出力、(c) `random::<f64>()` の `to_bits`、(d) `Pareto::new(0.25, 3.0).sample_iter` の 1000 個で一致する（付録 B-1 と同じ内容を恒久テスト化）。`cfg(target_pointer_width = "64")` で守る | `sim-api/src/rng.rs`（`#[cfg(test)]`） | INV-03 |
 | T-05 | **グラフ読み込み**: `graph-lib/dataset/` の `sample_graph.{txt,csv,tsv}` と `.gz`、`simple.txt` を `load_graph` で読み、graph-lib の `ParseBuilder`（i32 ラベル）で読んだ `DiGraphB`／`UndiGraphB` と、ノード数・全ノードの `successors`・`predecessors` が一致する。`labels` が昇順。`transposed` の反転。コメント行・空行・区切りの混在。構文エラーで `GraphError::Parse{line}`（panic しない）。ハッシュが入力の順序に依存しない | `sim-api/tests/graph_io.rs` | INV-09 |
-| T-06 | **設定**: 本書 12.1 の TOML が読める。リポジトリの `config.toml`（runner 形式）が未知のキーを無視して読める。12.2 の各規則の違反が日本語のエラーで返る（`gamma >= beta` など）。`MechanismConfig::off()` の `effective()` が無効値になる | `sim-api/tests/config.rs` | F02, F16 |
-| T-07 | **強さ 0 の一致**: T-01 を (a) `MechanismConfig::off()`、(b) M1 が `enabled = true` で値だけ無効値（κ=0）の 2 通りで実行し、どちらも既存と一致する | `sim-api/tests/parity_core.rs` | INV-02 |
-| T-08 | **M1**: 外部行動が成立した受信でだけ、κ が内部効用に**1 回**加わる。加えた後に内部判定される。κ を大きくしたとき効用が 1 を超える（上限なし） | `sim-api/src/node.rs` | M1, INV-15 |
+| T-06 | **設定**: 本書 12.1 の TOML が読める。リポジトリの `config.toml`（runner 形式）が未知のキーを無視して読める。12.2 の各規則の違反が日本語のエラーで返る（`gamma >= beta` など）。古い記録の `mechanisms` キーが無視される | `sim-api/tests/config.rs` | F02, F16 |
+| T-07・T-08 | （欠番。M1 の廃止に伴い、2026-12-07 に削除。T-07 は κ=0 での既存との一致、T-08 は κ が内部効用に 1 回加わる確認だった） | — | — |
 | T-09〜T-11 | （欠番。M2・M3・M4 の廃止に伴い、2026-10-20 に削除） | — | — |
-| T-12 | **経路数**: 2 つの親から同じウェーブで届く菱形グラフで `n_arr = 2`、片方だけなら 1。IP や前のウェーブの受信者への命中は数えない。M5 は無効なので、経路数が何本でも刺激は 1 本分（M5 の検討用に `n_arr` を数え続けている） | `sim-api/tests/parity_core.rs` ほか | （M5 検討用） |
-| T-13 | **ログと分類**: 全ラウンド・全ノードで、ログの `EVER_*` が累積に一致し、`F_*_NOW` がそのラウンドの事象に一致する。`kind_of` の 2 つのモード。`group_series` のメンバーが `at_round` の分類と一致し、`size_by_round` が各行の分類と一致する。効用が丸められず 1 を超えて残る（M1 で κ を大きくする） | `sim-api/tests/session.rs` | F10, F19, INV-15 |
+| T-12 | **経路数**: 2 つの親から同じウェーブで届く菱形グラフで `n_arr = 2`、片方だけなら 1。IP や前のウェーブの受信者への命中は数えない。経路数が何本でも刺激は 1 本分（M5 の検討用に `n_arr` を数え続けている） | `sim-api/tests/parity_core.rs` ほか | （M5 検討用） |
+| T-13 | **ログと分類**: 全ラウンド・全ノードで、ログの `EVER_*` が累積に一致し、`F_*_NOW` がそのラウンドの事象に一致する。`kind_of` の 2 つのモード。`group_series` のメンバーが `at_round` の分類と一致し、`size_by_round` が各行の分類と一致する。効用が丸められず、刺激（最大 0.9）へ移動平均のまま近づき、それを超えない | `sim-api/tests/session.rs` | F10, F19, INV-15 |
 | T-14 | **全体図**: `compute_rings` が `core::diffusion::shortest_distances_from` と一致（到達不能は `u32::MAX`）。`ring_sizes` の合計 + `unreachable` = ノード数。`radial_layout`: 角度が [0, 2π)、同じ部分木のノードの `pos` が連続、決定的。`aggregate` の合計がリングの大きさと一致。`select_nodes` が上限を超えると `TooMany` | `sim-api/tests/overview.rs` | F11, N04 |
 | T-15 | **巻き戻しの決定性**（P3）: n ラウンド進めてから `rewind_to(k)` し、同じ選択を再生すると、状態・ログ・イベント列が**ビット一致**する。別の選択で分岐しても、元の枝に戻って再生すると元と一致する | `sim-api/tests/session.rs` | F09 |
 | T-16 | **イベントの不変条件**: 1 ラウンドで同じノードのイベントは最大 1 件。IP のイベントはない。`from` は直前のウェーブで `enqueued` だったノード（wave 0 は IP）。ウェーブ番号は単調。`enqueued` ⇒ `int_fired`。件数 = `n_received` | `sim-api/tests/parity_core.rs` | F06 |
-| T-17 | **WASM と ネイティブの一致**: `spec/fixtures/golden_*.json`（`examples/make_golden.rs` がネイティブで作る: 設定・グラフ・IP・系列と、各ラウンドの `RoundSummary`、イベント列、`everFlags` の抜粋）を、`wasm-pack test --node` で同じ入力から再計算して比べる | `sim-wasm/tests/golden.rs` | N01, INV-03, D6 |
+| T-17 | **WASM と ネイティブの一致**: `spec/fixtures/golden_*.json`（`examples/make_golden.rs` がネイティブで作る: 設定・グラフ・IP・系列と、各ラウンドの `RoundSummary`、イベント列、`everFlags` の抜粋）を、`wasm-pack test --node` で同じ入力から再計算して比べる（ゴールデンは `off` と `wave` の 2 つ。`balanced` は M1 の廃止で削除） | `sim-wasm/tests/golden.rs` | N01, INV-03, D6 |
 | T-18 | **Web の純粋関数**: `stateAtWave` の最終ウェーブが `kinds()` と一致、`k=-1` が開始前と一致。内部活性の 2 モード。vitest | `web/src/logic/*.test.ts` | F06, F07 |
 | T-19 | **デスクトップの純粋ロジック**: `playback.rs` が T-18 と同じ入力で同じ出力。GPU を使わずに実行できるもの | `desktop/src/playback.rs` | F06 |
 | T-20 | **書き出し**: ラウンド別 CSV の列が 7.13 の順序どおり。シナリオ記録 JSON を読み戻して同じ系列を再現できる。機構が有効なら `batch_toml` が `BatchIncompatible`、無効なら runner が読める | `sim-api/tests/export.rs` | F14 |
@@ -1035,17 +1002,17 @@ mode = "auto"                 # メッセージ空間の平均。"manual" のと
 | --- | --- | --- | --- | --- |
 | P0-1 | **足場**: ルート `Cargo.toml` の `members` に `sim-api` `sim-wasm`（desktop は P2）を追加。`.cargo/config.toml`（6.2）。`sim-api`・`sim-wasm` の空の crate。`.github/workflows/ci.yml`（fmt・clippy・test、WASM ビルド）。0 章の確認コマンドの結果を 15.3 に記録 | 0, 5, 6 | — | `cargo build --workspace` が通る。`cargo build -p sim-api --target wasm32-unknown-unknown` と `wasm-pack build sim-wasm --target web` が通る（ローカルにターゲットがなければ CI で通ることを確認し、結果を 15.3 に書く）。`git diff --stat` に既存ファイルが `Cargo.toml` 以外出ない |
 | P0-2 | **乱数**: `rng.rs`（`SimRng`） | INV-03 | P0-1 | T-04 が通る |
-| P0-3 | **設定と登録簿**: `config.rs`（型・検証・`effective`・プリセット）、`params.rs`（12.3 の登録簿） | 7.2, 12 | P0-1 | T-06 が通る |
+| P0-3 | **設定と登録簿**: `config.rs`（型・検証）、`params.rs`（12.3 の登録簿） | 7.2, 12 | P0-1 | T-06 が通る |
 | P0-4 | **グラフ**: `graph_io.rs`、`csr.rs`、`examples/make_fixture.rs`（`random300.txt`） | 7.10 | P0-1 | T-05 が通る。`load_graph` が `graph-lib/dataset/` の全形式を読める |
-| P0-5 | **ノードと母集団**: `node.rs`（`contact`、`decide`）、`population.rs`（`sample_population`、`validate`） | 7.4, 7.6 | P0-2, P0-3 | T-03、T-08 が通る |
-| P0-6 | **エンジン**: `engine.rs`（`run_round`、`apply_forgetting`、`rest_round`、`Observer`、`NoTrace`、`Scratch`） | 7.3, 付録 B-3 | P0-4, P0-5 | T-01、T-07、T-12、T-16 が通る。**T-01 が通るまで他の機能を足さない** |
+| P0-5 | **ノードと母集団**: `node.rs`（`contact`、`decide`）、`population.rs`（`sample_population`、`validate`） | 7.4, 7.6 | P0-2, P0-3 | T-03 が通る |
+| P0-6 | **エンジン**: `engine.rs`（`run_round`、`apply_forgetting`、`rest_round`、`Observer`、`NoTrace`、`Scratch`） | 7.3, 付録 B-3 | P0-4, P0-5 | T-01、T-12、T-16 が通る。**T-01 が通るまで他の機能を足さない** |
 | P0-7 | **セッションとログ**: `session.rs`、`log.rs`（`UtilityLog`、`NodeKind`、`RoundSummary`、`EventColumns`、`node_detail`、エラー） | 7.5, 7.7 | P0-6 | T-13 が通る |
 | P0-8 | **全体図・ノード群・IP 順位**: `overview.rs`、`groups.rs`、`centrality.rs` | 7.8, 7.9, 7.11 | P0-7 | T-14 が通る。Twitch 規模（約 7,000 ノード）の `radial_layout` が 100 ms 以内（`cargo test --release` で計測して 15.3 に記録） |
 | P0-9 | **MC**: `mc.rs`（`run_mc`、`run_trial`、`batch_row_rng`） | 7.12 | P0-7 | T-02、T-02b が通る |
 | P0-10 | **書き出し**: `export.rs` | 7.13 | P0-7, P0-9 | T-20 が通る |
 | P0-11 | **sim-wasm**: 8.1 の API。ゴールデンの生成と検証 | 8 | P0-10 | T-17 が通る（`wasm-pack test --node`）。`wasm-pack build` の出力を `web/` から読み込める |
 
-**P0 の完了判定**（要件書 11 章）: 機構をすべて無効にすると、既存版と同じシードで合計値が一致する（T-01、T-02、T-07）。WASM とネイティブの両方でビルドが通る（P0-1、P0-11）。
+**P0 の完了判定**（要件書 11 章）: 推薦を無効にすると、既存版と同じシードで合計値が一致する（T-01、T-02）。WASM とネイティブの両方でビルドが通る（P0-1、P0-11）。
 
 ### P1 Web 最小版（目安 2〜4 週）
 
@@ -1054,12 +1021,12 @@ mode = "auto"                 # メッセージ空間の平均。"manual" のと
 | P1-1 | **足場**: Vite・TypeScript・React・zustand、Worker とプロトコル（`protocol.ts`）、`sim-wasm` の読み込み。Worker 経由で `loadGraph` → `createScenario` → `setIp` → `step` が往復する最小の画面 | 8.2, 9.1, 9.2 | P0-11 | `npm run build` と `npm run test` が通る。`random300.txt` を読み込んで 1 ラウンド回せる |
 | P1-2 | **NetworkView**: WebGL2 描画（9.4）、ヒットテスト、パン・ズーム、`tokens.ts`、`spec/ui-tokens.json` の作成 | 9.4, 11.1 | P1-1 | 300 ノードを 5 種の状態で描ける（目視）。1 万ノードで 60 fps（`performance.now()` でフレーム時間を計測して 15.3 に記録） |
 | P1-3 | **全体図と展開**: リング・扇形セルの重ね描き、クリックで展開、縮小地図、到達不能の枠 | 7.8, 9.4 | P1-2 | 1 万ノード超のグラフで全体図から始まり、扇形を展開できる。`EXPAND_CAP` 超過の表示 |
-| P1-4 | **操作パネル**: グラフ設定、シナリオ設定、機構（`paramSpecs` から自動生成）、プリセット、IP 選択（順位表・クリック）、メッセージパレット、「発信」 | 9.3, 12 | P1-1 | 設定を変えるとセッションが作り直され、その確認が出る（INV-14）。「現行（すべて無効）」で T-01 相当の値が出る（`sim-api` のテストと同じ合計） |
+| P1-4 | **操作パネル**: グラフ設定、シナリオ設定、推薦（`recParamSpecs` から自動生成）、IP 選択（順位表・クリック）、メッセージパレット、「発信」 | 9.3, 12 | P1-1 | 設定を変えるとセッションが作り直され、その確認が出る（INV-14）。推薦を off にすると T-01 相当の値が出る（`sim-api` のテストと同じ合計） |
 | P1-5 | **再生**: `stateAtWave`、再生・一時停止・コマ送り・速度・スキップ、現在のウェーブの強調 | 9.5 | P1-2, P1-4 | T-18 が通る。再生終了時の画面が `kinds()` と一致 |
-| P1-6 | **グラフ類**: `RoundChart`、`NodeDetail`（単一・群）、効用に上限を付けない縦軸 | 9.6 | P1-4 | M1 の κ を大きくして効用が 1 を超えても折れ線が切れない（目視）。群の帯が表示される |
-| P1-7 | **書き出しと比較**: シナリオ記録 JSON、ラウンド別 CSV、イベント CSV。「すべて無効／既定／既定の2倍」の流し比べの手順を `docs/p1-compare.md` に書く | 7.13, 9.8 | P1-4 | 3 水準の記録を書き出せる。再読み込みして同じ系列を再現できる（T-20） |
+| P1-6 | **グラフ類**: `RoundChart`、`NodeDetail`（単一・群）、効用に上限を付けない縦軸 | 9.6 | P1-4 | 効用の縦軸に上限を付けない（折れ線が切れない。目視）。群の帯が表示される |
+| P1-7 | **書き出し**: シナリオ記録 JSON、ラウンド別 CSV、イベント CSV。（当初はここに M1 の 3 水準の流し比べ `docs/p1-compare.md` があった。2026-12-07 に M1 とともに廃止） | 7.13, 9.8 | P1-4 | 記録を書き出せる。再読み込みして同じ系列を再現できる（T-20） |
 
-**P1 の完了判定**: 9.8 を満たし、M1 の既定の強さを確認・調整した結果を 15.3 に反映する。
+**P1 の完了判定**: 9.8 を満たす。
 
 ### P2 デスクトップ版（目安 3〜4 週）
 
@@ -1067,7 +1034,7 @@ mode = "auto"                 # メッセージ空間の平均。"manual" のと
 | --- | --- | --- | --- | --- |
 | P2-1 | **足場**: `desktop` crate（eframe）、11.2 のレイアウト、ファイルダイアログ、設定の読み込み | 10.1, 10.2, 11.2 | P0-10 | `cargo run -p desktop` で空のレイアウトが出る。グラフを読み込める |
 | P2-2 | **GPU 描画**: `CallbackTrait`、WGSL（9.4 の規則）、カメラ、ヒットテスト。**`--bench` で性能を実測** | 9.4, 10.4 | P2-1 | 10.4 の目標を測り、結果と判断を 15.3 に書く（未達なら代替を実装する） |
-| P2-3 | **操作と再生**: 操作パネル（`paramSpecs` から生成）、IP 選択、メッセージ、再生、全体図と展開 | 9.3〜9.5, 11.3 | P2-2 | T-19 が通る。Twitter 規模（81,306 ノード）で「全体図 → 展開 → 発信」が動く |
+| P2-3 | **操作と再生**: 操作パネル（`recParamSpecs` から生成）、IP 選択、メッセージ、再生、全体図と展開 | 9.3〜9.5, 11.3 | P2-2 | T-19 が通る。Twitter 規模（81,306 ノード）で「全体図 → 展開 → 発信」が動く |
 | P2-4 | **グラフ類**: `egui_plot` で `RoundChart`・`NodeDetail`（単一・群）。帯、上限なしの縦軸 | 9.6 | P2-3 | Web 版と同じ設定・シードで同じ数値が表示される（T-17 のゴールデンと一致） |
 | P2-5 | **書き出しと MC**: JSON・CSV・Parquet、MC 併記（`rayon`、`Independent`）の別スレッド実行 | 10.1, 7.12 | P2-3 | Parquet を既存の Python（Polars）で読める。MC 実行中も UI が固まらない |
 
@@ -1160,6 +1127,18 @@ M6（適応方策、F17）。必要になった時点で別途要件定義を行
 - **画面**: 機構の欄は M1 のみ。m∅ のボタン・キー `0`・投稿予算の表示・「計画ラウンド数」の入力欄（A・B とも）を削除。
 - **要件書との関係**: 要件書（PDF）の 6.5・6.6 の M2〜M5 の記述、F03（m∅）、F16（M1〜M5 の切り替え）は、この節に従って読み替える。要件書の本体は未改訂。
 
+### 15.5 拡張機構 M1（購入者の口コミ）の廃止（2026-12-07、版 1.2）
+
+ユーザーの決定: **M1 を `diffusion_seokyeong` と `information_diffusion_veiwer` から消す。2 ホップの推薦（R モデル）だけ残す。** これで拡張機構（`mechanisms`）は 1 つも無くなった。15.1〜15.4 の M1 に関する記述は、当時の決定の記録として残してあり、現行の仕様ではない。
+
+- **範囲**: M1 の実装はビューア（`sim-api`・`sim-wasm`・`desktop`・`web`）だけにあった。`diffusion_seokyeong`（`core` 0.3.0）に M1 の機構は元から無く、コードの変更はない。
+- **`sim-api`**: `MechanismConfig`・`M1`・`Mech`、`ScenarioConfig.mechanisms`・`mech()`、`Scenario.mech`・`Session.mech`、`params::{param_specs, get_value}`（`m1.kappa`）を削除。`engine` の各関数の `mech` 引数を削除。`NodeState::contact` の κ 加算を削除し、シグネチャは `contact(msg, n_arr)`。M5 のコメントアウトしていたコードは、同じ `Mech` に載っていたので一緒に削除した（再導入の指針は 15.4 と 7.4 の注）。
+- **`sim-wasm`・`desktop`・`web`**: `paramSpecs`（API）、機構の編集欄とプリセット（現行／既定／既定の2倍）、`MechanismEditor`、`npm run compare`（`compare.test.ts`）を削除。`web` の `defaultForm()` は引数なしになった。
+- **互換性**: 古い設定・記録の `mechanisms` キーは、Rust では未知のキーとして無視され、画面（`formFromConfig`）では捨てられる（`sim-wasm` と `web/src/logic/wasm.test.ts` で確認）。M1 を有効にして作った古い記録を再生しても、結果は M1 なしになるので、元の記録とは一致しない。
+- **テスト**: T-07（κ=0 の一致）と T-08（κ が内部効用に 1 回加わる）を欠番にした。効用が 1 を超えて残ることの確認（T-13）は、刺激へ移動平均のまま近づくことの確認に置き換えた（M1 が無ければ効用は 1 を超えない）。`rewind` の「機構あり／なし」の 2 通りは「推薦 on／off」の 2 通りにした。ゴールデンは `balanced` を削除し、`wave`（推薦 on）を M1 なしで作り直した。**`off` のゴールデンは作り直しの前後で 1 バイトも変わらない**（M1 の削除で既存の拡散結果が変わっていない確認）。
+- **不変条件**: INV-02 は「推薦を無効にしたとき `core::diffusion` とビット一致」に読み替える（T-01・T-02）。
+- **要件書との関係**: 要件書の F16（機構の切り替え）、6.5・6.6、M1 の記述は、この節に従って読み替える。
+
 ---
 
 ## 付録 A. `CLAUDE.md` に貼る短縮版
@@ -1173,7 +1152,7 @@ M6（適応方策、F17）。必要になった時点で別途要件定義を行
 - 既存の `core/` `runner/` `graph-lib/` `util/` `src/` は変更しない（例外は 14 章の P3-5 のみ。着手前に人間の許可を取る）。
 - 乱数は `sim-api` では `Xoshiro256PlusPlus`（`SimRng`）だけを使う。`SmallRng` を使わない。辺ごとに乱数を必ず 1 回引く（`&&` で短絡しない）。
 - 新しい crate は `core` を `sim-core = { package = "core", path = "../core" }` と名前を変えて依存する。
-- 拡張機構は M1 だけ（M2〜M4 は廃止、M5 は検討中でコメントアウト）。M1 を無効にしたとき、既存の `core::diffusion` と**ビット一致**すること（T-01・T-02・T-07）。
+- 拡張機構（M1〜M5）はない（M2〜M4: 2026-10-20、M1: 2026-12-07 に廃止）。推薦を無効にしたとき、既存の `core::diffusion` と**ビット一致**すること（T-01・T-02）。
 - 仕様が足りないときは、推測で実装せず、既定の案を採って `// 仮定:` を付け、設計書 15.3 に追記する。
 - 完了ごとに `cargo fmt --all && cargo clippy -p sim-api -p sim-wasm -- -D warnings && cargo test --workspace`。
 - コメントと UI の文言は日本語、識別子は英語。

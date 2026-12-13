@@ -7,7 +7,7 @@
 use rand::Rng;
 use sim_core::message::Message;
 
-use crate::config::{Mech, RecommenderConfig};
+use crate::config::RecommenderConfig;
 use crate::csr::Csr;
 use crate::population::Population;
 use crate::rng::SimRng;
@@ -155,12 +155,11 @@ pub fn run_round<O: Observer>(
     sc: &mut Scratch,
     ip: u32,
     msg: &Message,
-    mech: &Mech,
     round: u32,
     rng: &mut SimRng,
     obs: &mut O,
 ) -> RoundCounts {
-    run_round_rec(csr, p, pop, sc, ip, msg, mech, None, None, round, rng, obs)
+    run_round_rec(csr, p, pop, sc, ip, msg, None, None, round, rng, obs)
 }
 
 /// 推薦付きの 1 ラウンド（Rモデル。`recommender-v3-design.md` 6.2）。
@@ -175,7 +174,6 @@ pub fn run_round_rec<O: Observer>(
     sc: &mut Scratch,
     ip: u32,
     msg: &Message,
-    mech: &Mech,
     rec: Option<&RecommenderConfig>,
     wave_ctx: Option<WaveCtx>,
     round: u32,
@@ -206,7 +204,6 @@ pub fn run_round_rec<O: Observer>(
         pop,
         sc,
         msg,
-        mech,
         round,
         rng,
         obs,
@@ -231,7 +228,6 @@ fn cascade<O: Observer>(
     pop: &mut Population,
     sc: &mut Scratch,
     msg: &Message,
-    mech: &Mech,
     round: u32,
     rng: &mut SimRng,
     obs: &mut O,
@@ -273,13 +269,11 @@ fn cascade<O: Observer>(
                 }
             }
         }
-        let h = apply_wave(csr, pop, sc, msg, mech, round, obs, *wave, c, track_via);
+        let h = apply_wave(csr, pop, sc, msg, round, obs, *wave, c, track_via);
         if let Some((cfg, ctx, acc)) = wave_rec.as_deref_mut() {
             acc.cum_h += h;
             acc.cum_c += sc.newly.len() as u32;
-            recommend_wave(
-                csr, p, pop, sc, msg, mech, round, obs, *wave, c, cfg, ctx, acc,
-            );
+            recommend_wave(csr, p, pop, sc, msg, round, obs, *wave, c, cfg, ctx, acc);
         }
         std::mem::swap(&mut sc.curr, &mut sc.next);
         *wave += 1;
@@ -295,7 +289,6 @@ fn recommend_wave<O: Observer>(
     pop: &mut Population,
     sc: &mut Scratch,
     msg: &Message,
-    mech: &Mech,
     round: u32,
     obs: &mut O,
     wave: u32,
@@ -338,7 +331,7 @@ fn recommend_wave<O: Observer>(
         }
     }
     if !sc.newly.is_empty() {
-        acc.cum_h += apply_wave(csr, pop, sc, msg, mech, round, obs, wave, c, true);
+        acc.cum_h += apply_wave(csr, pop, sc, msg, round, obs, wave, c, true);
         acc.cum_c += sc.newly.len() as u32;
     }
     sc.wave_trace.push(WaveTraceRow {
@@ -357,7 +350,6 @@ fn apply_wave<O: Observer>(
     pop: &mut Population,
     sc: &mut Scratch,
     msg: &Message,
-    mech: &Mech,
     round: u32,
     obs: &mut O,
     wave: u32,
@@ -370,7 +362,7 @@ fn apply_wave<O: Observer>(
         let (j, from) = sc.newly[k];
         let n_arr = sc.arr[j as usize];
         let st = &mut pop.states[j as usize];
-        let (int_fired, ext_fired) = st.contact(msg, n_arr, mech);
+        let (int_fired, ext_fired) = st.contact(msg, n_arr);
         pop.recv_round[j as usize] = round;
         n_int += int_fired as u32;
         let enqueued = int_fired && csr.out_degree(j) > 0;

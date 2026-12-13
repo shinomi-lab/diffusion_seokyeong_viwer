@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rand::SeedableRng;
 use sim_core::message::Message;
 
-use crate::config::{ConfigError, Mech, ScenarioConfig};
+use crate::config::{ConfigError, ScenarioConfig};
 use crate::engine::{
     FROM_REC, NoTrace, Observer, RoundCounts, Scratch, WaveCtx, WaveTraceRow, run_round_rec,
 };
@@ -20,7 +20,6 @@ use crate::tree::{BranchTree, BranchTreeView};
 pub struct Scenario {
     pub graph: LoadedGraph,
     pub cfg: ScenarioConfig,
-    pub mech: Mech,
     pub messages: Vec<Message>,
     pub mean_int: f64,
     pub mean_ext: f64,
@@ -34,13 +33,11 @@ impl Scenario {
         cfg.validate(Some(graph.n_nodes))?;
         let (mean_int, mean_ext) = cfg.mean_stimuli()?;
         let initial = sample_population(&cfg, graph.n_nodes, mean_int, mean_ext)?;
-        let mech = cfg.mech();
         let messages = cfg.messages();
         let ebar0 = crate::recommend::base_share_rate(&initial, mean_int);
         Ok(Self {
             graph,
             cfg,
-            mech,
             messages,
             mean_int,
             mean_ext,
@@ -337,7 +334,6 @@ impl Session {
     /// 1 ラウンドぶんの状態更新（`step` と巻き戻しの再生で共通。乱数の引き方・順序は同じ）。
     fn apply_round<O: Observer>(&mut self, choice: Choice, round: u32, obs: &mut O) -> RoundCounts {
         let scn = Arc::clone(&self.scenario);
-        let mech = scn.mech;
         let Choice::Msg(id) = choice;
         let rec_cfg = scn.cfg.recommender.enabled.then_some(&scn.cfg.recommender);
         // 推薦専用の乱数と R3 の a_t を渡す（推薦 off では None）
@@ -353,7 +349,6 @@ impl Session {
             &mut self.scratch,
             self.ip,
             &scn.messages[id as usize],
-            &mech,
             rec_cfg,
             wave_ctx,
             round,

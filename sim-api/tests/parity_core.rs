@@ -2,7 +2,7 @@
 #![allow(clippy::needless_range_loop, clippy::field_reassign_with_default)]
 
 use rand::{Rng, SeedableRng, rngs::SmallRng};
-use sim_api::config::{Mech, MechanismConfig, ScenarioConfig};
+use sim_api::config::ScenarioConfig;
 use sim_api::engine::*;
 use sim_api::graph_io::*;
 use sim_api::node::NodeState;
@@ -63,11 +63,9 @@ fn user_states(pop: &Population) -> Vec<UserState> {
         .collect()
 }
 
-fn run_parity(mech_cfg: &MechanismConfig) -> (usize, usize) {
+fn run_parity() -> (usize, usize) {
     let msgs = default_msgs();
     let (mut events, mut multi) = (0usize, 0usize);
-    let mech = mech_cfg.effective();
-    assert_eq!(mech, Mech::off(), "T-01 は機構が無効値のときに限る");
     for gseed in 0..60u64 {
         let n = 40 + (gseed as usize % 5) * 60;
         let deg = 1 + (gseed as usize % 6);
@@ -99,7 +97,6 @@ fn run_parity(mech_cfg: &MechanismConfig) -> (usize, usize) {
                         &mut sc,
                         ip,
                         &msgs[id],
-                        &mech,
                         round as u32 + 1,
                         &mut rng,
                         &mut rec,
@@ -161,17 +158,10 @@ impl Observer for Counter {
 }
 
 #[test]
-fn t01_cascade_matches_core_with_mechanisms_off() {
-    let (events, multi) = run_parity(&MechanismConfig::off());
+fn t01_cascade_matches_core() {
+    let (events, multi) = run_parity();
     assert!(events > 10_000, "受信イベントが少なすぎる: {events}");
     assert!(multi > 0, "n_arr>1 のイベントが一度も無い");
-}
-
-#[test]
-fn t07_enabled_but_neutral_values_match_core() {
-    let mut c = MechanismConfig::balanced();
-    c.m1.kappa = 0.0;
-    run_parity(&c);
 }
 
 /// ノード単位の更新式が core の UserState とビット一致する（Workspace.states が非公開で直接は見えないため）。
@@ -179,7 +169,6 @@ fn t07_enabled_but_neutral_values_match_core() {
 fn node_contact_matches_core_user_state() {
     let msgs = default_msgs();
     let mut r = SmallRng::seed_from_u64(77);
-    let mech = Mech::off();
     for _ in 0..500 {
         let (wi, we): (f64, f64) = (0.1 + 0.8 * r.random::<f64>(), 0.1 + 0.8 * r.random::<f64>());
         let mut ours = NodeState::new(wi, we, -1.0, -1.0);
@@ -192,7 +181,7 @@ fn node_contact_matches_core_user_state() {
         for _ in 0..12 {
             let id = r.random_range(0..6usize);
             let m = &msgs[id];
-            let (i, e) = ours.contact(m, 1, &mech);
+            let (i, e) = ours.contact(m, 1);
             theirs.contact(m);
             ext_shadow.update(m.external_stimulus);
             assert_eq!(
@@ -226,7 +215,6 @@ fn t02_sequential_trials_match_core() {
     let mut rng = rng_from_seed(3);
     let mut sc = Scratch::new(120);
     let (mut tx, mut ts) = (0u64, 0u64);
-    let mech = Mech::off();
     for _ in 0..trials {
         let mut pop = init.clone();
         for (r, &id) in seq.iter().enumerate() {
@@ -237,7 +225,6 @@ fn t02_sequential_trials_match_core() {
                 &mut sc,
                 4,
                 &msgs[id],
-                &mech,
                 r as u32 + 1,
                 &mut rng,
                 &mut NoTrace,
@@ -289,47 +276,18 @@ fn t12_m5_diamond_counts_arrivals() {
         external_stimulus: 0.2,
     };
     let mut rec = Rec::default();
-    run_round(
-        &g.csr,
-        1.0,
-        &mut pop,
-        &mut sc,
-        0,
-        &m,
-        &Mech::off(),
-        1,
-        &mut rng,
-        &mut rec,
-    );
+    run_round(&g.csr, 1.0, &mut pop, &mut sc, 0, &m, 1, &mut rng, &mut rec);
     let e3 = rec.0.iter().find(|e| e.node == 3).unwrap();
     assert_eq!(e3.n_arr, 2);
     assert_eq!(e3.wave, 1);
     assert!(rec.0.iter().filter(|e| e.node != 3).all(|e| e.n_arr == 1));
-
-    // M5（検討中のためコメントアウト）: η>0 なら n_arr=2 で 1.25 倍、n_arr=1 は 1.0
-    // let mut mech = Mech::off();
-    // mech.eta = 0.25;
-    // mech.n_max = 3;
-    // let mut pop = w0_pop(4);
-    // run_round(&g.csr, 1.0, &mut pop, &mut sc, 0, 0, &m, &mech, 1, &mut rng, &mut NoTrace);
-    // assert!((pop.states[3].u_int - 0.2 * 1.25).abs() < 1e-12);
-    // assert!((pop.states[1].u_int - 0.2).abs() < 1e-12);
 
     // 片方だけなら 1
     let g1 = load_edges(&[(0, 1), (0, 2), (1, 3)], 4);
     let mut pop = w0_pop(4);
     let mut rec = Rec::default();
     run_round(
-        &g1.csr,
-        1.0,
-        &mut pop,
-        &mut sc,
-        0,
-        &m,
-        &Mech::off(),
-        1,
-        &mut rng,
-        &mut rec,
+        &g1.csr, 1.0, &mut pop, &mut sc, 0, &m, 1, &mut rng, &mut rec,
     );
     assert_eq!(rec.0.iter().find(|e| e.node == 3).unwrap().n_arr, 1);
 }
@@ -356,18 +314,13 @@ fn t12_n_max_cap_and_ignored_hits() {
         internal_stimulus: 0.2,
         external_stimulus: 0.2,
     };
-    // M5（検討中）: mech.eta = 0.25; mech.n_max = 3; のとき 1.5 倍で頭打ちになる
-    let mech = Mech::off();
     let mut pop = w0_pop(6);
     let mut sc = Scratch::new(6);
     let mut rec = Rec::default();
     let mut rng = rng_from_seed(0);
-    run_round(
-        &g.csr, 1.0, &mut pop, &mut sc, 0, &m, &mech, 1, &mut rng, &mut rec,
-    );
+    run_round(&g.csr, 1.0, &mut pop, &mut sc, 0, &m, 1, &mut rng, &mut rec);
     assert_eq!(rec.0.iter().find(|e| e.node == 5).unwrap().n_arr, 4);
-    // M5（検討中）: assert!((pop.states[5].u_int - 0.2 * 1.5).abs() < 1e-12, "n_max=3 で頭打ち");
-    // M5 が無効なので、経路が 4 本でも刺激は 1 本分
+    // 経路が 4 本でも刺激は 1 本分（複合感染は未実装）
     assert!((pop.states[5].u_int - 0.2).abs() < 1e-12);
     // IP のイベントは無く、1 は 1 件だけ（ウェーブ 2 の 5→1 は数えない）
     assert!(rec.0.iter().all(|e| e.node != 0));
@@ -389,13 +342,12 @@ fn t16_event_invariants() {
         let mut pop = sample_population(&cfg, n, mi, me).unwrap();
         let mut sc = Scratch::new(n);
         let mut rng = rng_from_seed(gseed);
-        let mech = Mech::off();
         for round in 1..=8u32 {
             let ip = 3u32;
             let id = (round as usize) % 6;
             let mut rec = Rec::default();
             let c = run_round(
-                &g.csr, 0.6, &mut pop, &mut sc, ip, &msgs[id], &mech, round, &mut rng, &mut rec,
+                &g.csr, 0.6, &mut pop, &mut sc, ip, &msgs[id], round, &mut rng, &mut rec,
             );
             assert_eq!(rec.0.len() as u32, c.n_received);
             let mut seen = std::collections::HashSet::new();

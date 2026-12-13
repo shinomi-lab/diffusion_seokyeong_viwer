@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use runner::brute_force::config::Config;
-use sim_api::config::{MechanismConfig, ScenarioConfig};
+use sim_api::config::ScenarioConfig;
 use sim_api::export::*;
 use sim_api::graph_io::*;
 use sim_api::log::Choice;
@@ -78,8 +78,7 @@ fn events_csv_rows_match_events() {
 
 #[test]
 fn scenario_json_round_trips_and_replays() {
-    let mut cfg = ScenarioConfig::default();
-    cfg.mechanisms = MechanismConfig::balanced();
+    let cfg = ScenarioConfig::default();
     let s = {
         let scn = Arc::new(Scenario::new(graph(), cfg).unwrap());
         let mut s = Session::new(scn, 4).unwrap();
@@ -116,14 +115,14 @@ fn sequence_parsing() {
 }
 
 #[test]
-fn batch_toml_only_when_mechanisms_off_and_runner_reads_it() {
+fn batch_toml_only_when_recommender_off_and_runner_reads_it() {
     let scn = Scenario::new(graph(), ScenarioConfig::default()).unwrap();
     let toml = batch_toml(&scn, &fixture_path(), &meta(), 0, 100).unwrap();
     let cfg: Config = toml::from_str(&toml).unwrap();
     cfg.validate().unwrap();
 
     let mut c = ScenarioConfig::default();
-    c.mechanisms.m1.enabled = true;
+    c.recommender.enabled = true;
     let scn = Scenario::new(graph(), c).unwrap();
     assert_eq!(
         batch_toml(&scn, &fixture_path(), &meta(), 0, 100).err(),

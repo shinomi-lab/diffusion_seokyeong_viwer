@@ -67,7 +67,6 @@ fn main() {
             &mut sc,
             ip,
             &msg,
-            &scn.mech,
             Some(r),
             Some(WaveCtx {
                 rng: &mut rr,

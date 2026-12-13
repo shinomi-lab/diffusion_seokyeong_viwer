@@ -1,83 +1,11 @@
-//! 操作パネル（9.3）: グラフ設定 → シナリオ設定 → 機構 M1（`param_specs()` から自動生成）→ 推薦 → プリセット → IP 選択 → メッセージ → 発信。
+//! 操作パネル（9.3）: グラフ設定 → シナリオ設定 → 推薦（`rec_param_specs()` から自動生成）→ プリセット → IP 選択 → メッセージ → 発信。
 
 use eframe::egui::{self, RichText};
-use sim_api::config::{MechanismConfig, RecommenderConfig, ScenarioConfig};
+use sim_api::config::{RecommenderConfig, ScenarioConfig};
 use sim_api::graph_io::GraphFormat;
-use sim_api::params::{ParamKind, ParamSpec, get_rec_value, param_specs, rec_param_specs};
+use sim_api::params::{get_rec_value, rec_param_specs};
 
 use crate::app::{App, Metric};
-
-/// `ParamSpec.id`（例 `m1.kappa`）に対応する値の読み書き。
-fn get_f(c: &MechanismConfig, id: &str) -> f64 {
-    sim_api::params::get_value(c, id).unwrap_or(0.0)
-}
-
-// M5 を戻すときに腕を足すので、腕が 1 本でも match のままにする
-#[allow(clippy::single_match)]
-fn set_f(c: &mut MechanismConfig, id: &str, v: f64) {
-    match id {
-        "m1.kappa" => c.m1.kappa = v,
-        // M5（検討中のためコメントアウト）
-        // "m5.eta" => c.m5.eta = v,
-        // "m5.n_max" => c.m5.n_max = v.round().max(1.0) as u32,
-        _ => {}
-    }
-}
-
-fn enabled_mut<'a>(c: &'a mut MechanismConfig, m: &str) -> Option<&'a mut bool> {
-    Some(match m {
-        "m1" => &mut c.m1.enabled,
-        // "m5" => &mut c.m5.enabled,
-        _ => return None,
-    })
-}
-
-/// 拡張機構（M1）の編集（プリセットと、`param_specs()` の登録簿から自動生成したスライダー。N07）。A・B のどちらにも使う。
-fn mechanism_editor(ui: &mut egui::Ui, mech: &mut MechanismConfig) {
-    ui.horizontal_wrapped(|ui| {
-        if ui.button("現行（すべて無効）").clicked() {
-            *mech = MechanismConfig::off();
-        }
-        if ui.button("既定").clicked() {
-            *mech = MechanismConfig::balanced();
-        }
-        if ui.button("既定の2倍").clicked() {
-            *mech = MechanismConfig::scaled(2.0);
-        }
-    });
-    let specs: Vec<ParamSpec> = param_specs().to_vec();
-    let mut last_mech = String::new();
-    for s in &specs {
-        let mid = s.id.split('.').next().unwrap_or("");
-        if s.mechanism != last_mech {
-            last_mech = s.mechanism.to_string();
-            if let Some(en) = enabled_mut(mech, mid) {
-                ui.checkbox(en, RichText::new(s.mechanism).strong());
-            }
-        }
-        let on = enabled_mut(mech, mid).map(|b| *b).unwrap_or(false);
-        ui.add_enabled_ui(on, |ui| match s.kind {
-            // 真偽値の項目（旧 M4 の m∅）は廃止。登録簿に足したらここで扱う
-            ParamKind::Bool => {}
-            _ => {
-                let mut v = get_f(mech, s.id);
-                // ラベルは折り返せるように、スライダーとは別に置く
-                ui.add(egui::Label::new(s.label).wrap());
-                let mut sl = egui::Slider::new(&mut v, s.min.unwrap_or(0.0)..=s.max.unwrap_or(1.0));
-                if let Some(st) = s.step {
-                    sl = sl.step_by(st);
-                }
-                if ui
-                    .add(sl)
-                    .on_hover_text(format!("無効値: {}", s.off))
-                    .changed()
-                {
-                    set_f(mech, s.id, v);
-                }
-            }
-        });
-    }
-}
 
 /// 推薦（Rモデル）の編集（on/off と、`rec_param_specs()` から自動生成したスライダー）。A・B のどちらにも使う。
 fn recommender_editor(ui: &mut egui::Ui, rec: &mut RecommenderConfig) {
@@ -118,7 +46,6 @@ impl App {
                 let t = self.tokens.clone();
                 crate::theme::card(ui, &t, |ui| self.ui_graph_section(ui));
                 crate::theme::card(ui, &t, |ui| self.ui_scenario_section(ui));
-                crate::theme::card(ui, &t, |ui| self.ui_mechanism_section(ui));
                 crate::theme::card(ui, &t, |ui| self.ui_recommender_section(ui));
                 self.ui_apply(ui);
                 crate::theme::card(ui, &t, |ui| self.ui_ip_section(ui));
@@ -215,14 +142,6 @@ impl App {
                     ui.add(egui::DragValue::new(&mut f.diffusion_seed).range(0..=(1u64 << 53) - 1));
                     ui.end_row();
                 });
-            });
-    }
-
-    fn ui_mechanism_section(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new(RichText::new("拡張機構（M1）").strong())
-            .default_open(true)
-            .show(ui, |ui| {
-                mechanism_editor(ui, &mut self.slots[0].form.mechanisms);
             });
     }
 

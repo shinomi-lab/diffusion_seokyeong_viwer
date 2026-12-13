@@ -91,7 +91,6 @@ fn wave_round(
         &mut sc,
         ip,
         &scn.messages[msg_id as usize],
-        &scn.mech,
         Some(&scn.cfg.recommender),
         Some(WaveCtx {
             rng: rec_rng,
@@ -135,7 +134,6 @@ fn t_w02_zero_budget_matches_off() {
                 &mut sb,
                 5,
                 &off.messages[m as usize],
-                &off.mech,
                 1,
                 &mut rb,
                 &mut eb,

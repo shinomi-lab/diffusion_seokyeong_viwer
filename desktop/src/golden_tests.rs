@@ -92,14 +92,6 @@ fn golden_off_matches() {
 }
 
 #[test]
-fn golden_balanced_matches() {
-    check(
-        "balanced",
-        include_str!("../../spec/fixtures/golden_balanced.json"),
-    );
-}
-
-#[test]
 fn golden_wave_matches() {
     check("wave", include_str!("../../spec/fixtures/golden_wave.json"));
 }

@@ -3,18 +3,28 @@
 | 項目 | 内容 |
 | --- | --- |
 | 版 | 3.0（2026-10-26）。**W-1〜W-8 実装済み（2026-10-26）**。実装時の仮定・設計からの変更・実測は `docs/15.3-notes.md` の「推薦 v3」節 |
-| 位置づけ | `recommender-design.md`（v1）・`recommender-v2-design.md`（v2）の**追補**。本書に書いていないことは v1・v2 の設計書と `viewer-design.md` 1.1 に従う |
+| 位置づけ | 推薦の設計書。**2026-10-27 に推薦の v1（基準）・v2（CF＋グラフ）と、その設計書を廃止した**ので、推薦は R モデルだけ。本書に書いていないことは `viewer-design.md` 1.1 に従う。以下の「方式」「v1・v2」に関する記述は、実装前の経緯として残してあり、**現在の実装は 2026-10-27 の変更（本表の下の注記）に従う** |
 | 元資料 | `../reccomend_system/推薦システム単純.md` の3節（数理モデルの定義。記号はそちらに従う） |
 | 参照実装 | `../diffusion_seokyeong/core/src/{recommend.rs,diffusion.rs}`（core 0.3.0、2026-10-26 実装。仕様は `../diffusion_seokyeong/研究リソースとか/推薦チャネル_実装仕様.md`） |
 | 対象 | `sim-api`・`sim-wasm`・Web 版・デスクトップ版の**両方** |
-| 方針 | 3つ目の方式「Rモデル」（`wave`）を足す。v1・v2 と違い、**推薦は各ウェーブのフォロー経由の処理のあとに入り、推薦専用の乱数 `rec_rng` を引く**。方式「基準」「CF＋グラフ」と推薦 off は、今の実装と完全に同じ結果のまま |
+| 方針 | **推薦は各ウェーブのフォロー経由の処理のあとに入り、推薦専用の乱数 `rec_rng` を引く**。推薦 off は、推薦を入れる前の実装と完全に同じ結果のまま |
+
+
+> **2026-10-27 の変更（v1・v2 の廃止）**: 推薦の v1（基準）・v2（CF＋グラフ）をコード・画面・テストごと削除した。本書の次の記述は、この変更で次のように読み替える。
+> - 方式の選択（`RecMethod`、`method` のキー、画面の「方式」）は**無い**。`RecommenderConfig` は `enabled` と R モデルの 6 項目（`eps`・`delta`・`tau`・`phi_max`・`k`・`mu`）だけで、保存しても `method` のキーは出ない。
+> - 古い記録は、`method` が `"wave"` 以外、または `method` も `eps` も無い（v1 で保存）なら**推薦なし（off）として読む**。現在の形式と `method = "wave"` の記録はそのまま読む（T-W08。`sim-api/tests/config.rs`）。
+> - **宛先は 2 ホップ先だけ**（2026-10-28）。全ノードから一様に選ぶ宛先と、その確率 θ（`rec.near`）を削除した。`rec_rng` を引く順序は「丸め 1 回 → 枠ごとに 出辺 → 2 歩目」。以下の `near`・θ・「一様」への言及は、削除したものである。
+> - 登録簿は 6 項目だけ（`rec.threshold`・`rec.w_share`・`rec.prior_n0`・`rec.alpha`・`rec.min_common` は削除）。「方式ごとに使う項目」「無効表示」「`rec_param_used`」は無い。
+> - ゴールデンは `golden_off`・`golden_balanced`・`golden_wave` の 3 つ（`golden_rec`・`golden_hybrid` は削除）。`recSim`・ノード詳細の推薦のスコアの表・`rec_detail` も無い。
+> - `run_round`・`run_round_rec` の引数から `msg_id` を削除した。② 推薦の段階と ③ 推薦からの連鎖、`Scratch.social`、個人の履歴 R も無い。
+> - 以下の INV-R*・INV-V*・T-R*・T-V*・D-R*・D-V* への言及は、廃止した設計書のものである。
 
 ---
 
 ## 0. AI への指示（最初に読む）
-1. `viewer-design.md` の 3 章（INV-01〜15）、`recommender-design.md` の 3 章（INV-R1〜R5）、`recommender-v2-design.md` の 3 章（INV-V1〜V5）、本書の 3 章（INV-W1〜W6）を読んでから作業する。
+1. `viewer-design.md` の 3 章（INV-01〜15）と、本書の 3 章（INV-W1〜W6）を読んでから作業する。
 2. `core/` `runner/` `util/` は変えない（`diffusion_seokyeong` の新しい版をコピーし直すこともしない。ビット一致の基準点を動かさないため）。`cargo fmt --all` を使わない（`cargo fmt -p <crate>`）。
-3. **推薦 off・方式「基準」・方式「CF＋グラフ」は、今の実装と完全に同じ結果**にする。既存のテストとゴールデン（`golden_off`・`golden_balanced`・`golden_rec`・`golden_hybrid`）は変えずに通す。
+3. **推薦 off は、推薦を入れる前の実装と完全に同じ結果**にする。既存のテストとゴールデン（`golden_off`・`golden_balanced`）は変えずに通す。
 4. 1 回の作業は 11 章の 1 タスク。完了条件のコマンドがすべて通ってから次へ進む。
 5. 仕様が足りないときは既定案で進め、`// 仮定:` を付け、`docs/15.3-notes.md` に追記する。
 6. コメントと UI の文言は日本語、識別子は英語。完了ごとに `log/` に開発ログを新規作成する。
@@ -37,7 +47,7 @@ B_s = \varepsilon\,\delta\,\varphi\!\left(\frac{\hat e_s}{\bar e_0}\right) p \su
 | 反応率 ê | ベータ–二項分布の事後平均。分子はこのラウンドでシェアを決めた人数（フォロワー 0 人も含む）、分母は受信した人数。推薦で届いた人も数える。IP は数えない | このラウンドのここまでの受信 |
 | 基準 ē0 | 平均的なメッセージを初めて受け取ったときにシェアする人の割合 | 初期状態（`w_int`・`u_int`）と平均内部刺激 |
 | 推薦量 B_s → 枠の数 n_s | ⌊B_s⌋ に、小数部分を確率とする 1 回の抽選を足す | `rec_rng` |
-| 宛先 | 確率 θ で「シェア者の出辺から 1 本を一様に選び、その先の後続を 1 人一様に選ぶ」2 歩のウォーク、確率 1−θ で全ノードから一様に選ぶ。受信済み（IP を含む）・行き止まりは空振り | グラフ、`rec_rng` |
+| 宛先 | 「シェア者の出辺から 1 本を一様に選び、その先の後続を 1 人一様に選ぶ」2 歩のウォーク（2 ホップ先だけ）。受信済み（IP を含む）・行き止まりは空振り | グラフ、`rec_rng` |
 | R3 | ラウンドを跨いで a_{t+1} = μ a_t + (1−μ) ê_end（a_1 = ē0） | 前のラウンドの ê |
 
 - 推薦で届いた人は、フォロー経由と**同じ** `NodeState::contact` で受信する（更新則を変えない）。シェアを決め、後続を持てば次のウェーブに入り、その先は推薦由来の連鎖（`VIA_RECCHAIN`）になる。
@@ -51,7 +61,6 @@ B_s = \varepsilon\,\delta\,\varphi\!\left(\frac{\hat e_s}{\bar e_0}\right) p \su
 | 方式 | 推薦のスコアの計算方法。基準（v1）・CF＋グラフ（v2）・Rモデル（v3） | `RecMethod::{Baseline, Hybrid, Wave}` |
 | 推薦の強さ ε | 平均的な反応のメッセージで、フォロー外への到達がフォロー経由の何倍になるか | `rec.eps` |
 | 露出の割引 δ | フォロー外の投稿をどれだけ割り引いて表示するか（R4）。単一アイテムでは ε との積だけが効く | `rec.delta` |
-| 近くへの推薦の確率 θ_near | 2 歩のウォークで宛先を選ぶ確率。**v1 の閾値 θ（`rec.threshold`）とは別物**なので、画面では「近くへの推薦 θ」と書く | `rec.near` |
 | しきい値 τ | ê が基準の τ 倍に届かなければ推薦しない（オーディション） | `rec.tau` |
 | 上限 φ_max | 推薦量の倍率の上限 | `rec.phi_max` |
 | 擬似カウント k | 事前分布の強さ | `rec.k` |
@@ -63,9 +72,9 @@ B_s = \varepsilon\,\delta\,\varphi\!\left(\frac{\hat e_s}{\bar e_0}\right) p \su
 ## 3. 不変条件（追加）
 | ID | 規則 | 理由 | 検査 |
 | --- | --- | --- | --- |
-| INV-W1 | 推薦 off・方式「基準」「CF＋グラフ」は、今の実装と乱数の位置・結果までビット一致 | 比較の基準を壊さない | 既存テスト全件、ゴールデン 4 つ（T-W01） |
+| INV-W1 | 推薦 off は、推薦を入れる前の実装と乱数の位置・結果までビット一致 | 比較の基準を壊さない | 既存テスト全件、ゴールデン（T-W01） |
 | INV-W2 | 方式 `wave` は、**拡散の乱数 `rng` を引かない**。推薦の抽選はすべて `rec_rng` から引く。したがって ① のフォロー経由の抽選の位置は、推薦の有無で変わらない（INV-R2 を「拡散の乱数を引かない」に読み替える） | 推薦 on/off で拡散の乱数がそろう。比較しやすい | T-W04 |
-| INV-W3 | `rec_rng` を引く順序を固定する: 各ウェーブで「丸め 1 回 → 枠ごとに θ の判定 → (ウォーク: 出辺 → 2 歩目 | 一様: 宛先)」。1 歩目の先が行き止まりなら 2 歩目は引かない | WASM とネイティブ、巻き戻しで同じ結果 | T-W06・T-W07 |
+| INV-W3 | `rec_rng` を引く順序を固定する: 各ウェーブで「丸め 1 回 → 枠ごとに 出辺 → 2 歩目」。1 歩目の先が行き止まりなら 2 歩目は引かない | WASM とネイティブ、巻き戻しで同じ結果 | T-W06・T-W07 |
 | INV-W4 | ε δ = 0 なら推薦の分岐に入らず、`rec_rng` も引かない | 方式 `wave` で ε = 0 は推薦 off と同じ結果 | T-W02 |
 | INV-W5 | 計算は四則演算・比較・`min`・`floor` だけ（INV-R3・INV-V3 と同じ）。和はノード番号ではなく**ウェーブのシェア者の処理順**で取る（`curr` を控えた順） | WASM とネイティブで一致 | T-W07 |
 | INV-W6 | R3 の a_t はラウンドを跨ぐ状態なので、保存点・巻き戻し・分岐・MC の各試行で正しく持ち回す | 巻き戻しのビット一致 | T-W06 |
@@ -97,7 +106,6 @@ pub struct RecommenderConfig {
     // 既存: enabled, method, threshold, w_share, prior_n0, alpha, min_common
     pub eps: f64,       // 1.0（方式 wave の既定。0 で推薦なし）
     pub delta: f64,     // 1.0
-    pub near: f64,      // 0.5（θ_near）
     pub tau: f64,       // 0.0
     pub phi_max: f64,   // 3.0
     pub k: f64,         // 10.0
@@ -112,14 +120,13 @@ pub struct RecommenderConfig {
 | --- | --- | --- | --- | --- | --- |
 | `rec.eps` | 推薦の強さ ε | 0〜5 | 0.1 | 1.0 | 0 |
 | `rec.delta` | フォロー外の露出の割引 δ | 0〜1 | 0.05 | 1.0 | 1 |
-| `rec.near` | 近くへの推薦 θ（2 歩先へ配る確率） | 0〜1 | 0.05 | 0.5 | — |
 | `rec.tau` | しきい値 τ（基準の何倍で推薦するか） | 0〜3 | 0.1 | 0 | 0 |
 | `rec.phi_max` | 倍率の上限 φ_max | 1〜10 | 0.5 | 3 | — |
 | `rec.k` | 擬似カウント k（何人分様子を見るか） | 1〜100 | 1 | 10 | — |
 | `rec.mu` | アカウント記憶 μ（1 で記憶なし） | 0〜1 | 0.05 | 1 | 1 |
 
 - 登録簿の範囲検査に加えて、`phi_max >= tau` を `RecommenderConfig::validate` で検査する。
-- 方式ごとに使う項目: 基準 = `threshold・w_share・prior_n0`、CF＋グラフ = それに `alpha・min_common`、Rモデル = `eps・delta・near・tau・phi_max・k・mu`。使わない項目は画面で無効表示。
+- 方式ごとに使う項目: 基準 = `threshold・w_share・prior_n0`、CF＋グラフ = それに `alpha・min_common`、Rモデル = `eps・delta・tau・phi_max・k・mu`。使わない項目は画面で無効表示。
 
 ---
 
@@ -174,7 +181,7 @@ pub fn two_step_walk(csr: &Csr, sharers: &[u32], deg_cum: &[u32], rec_rng: &mut 
 | `recParamSpecs` | `rec.eps`〜`rec.mu` の 7 項目が加わる |
 | `roundSummary` | 変更なし（6.4 の変更を参照） |
 | `recWaveTrace()`（新規） | 直近ラウンドのウェーブごとの `{e_hat, budget, slots, miss}` の配列。方式 wave 以外では空 |
-| ゴールデン | `spec/fixtures/golden_wave.json` を追加（推薦 on・方式 wave・ε 1・θ_near 0.5・τ 0・μ 0.5 で R3 も通す）。既存のゴールデンは変えない |
+| ゴールデン | `spec/fixtures/golden_wave.json` を追加（推薦 on・方式 wave・ε 1・τ 0・μ 0.5 で R3 も通す）。既存のゴールデンは変えない |
 
 ---
 
@@ -196,7 +203,7 @@ pub fn two_step_walk(csr: &Csr, sharers: &[u32], deg_cum: &[u32], rec_rng: &mut 
 ## 10. テスト計画
 | ID | 内容 | 場所 |
 | --- | --- | --- |
-| T-W01 | 推薦 off・基準・CF＋グラフで、既存の全テストとゴールデン 4 つが変更なしで通る | 既存 |
+| T-W01 | 推薦 off で、既存の全テストとゴールデン（`golden_off`・`golden_balanced`）が変更なしで通る | 既存 |
 | T-W02 | 方式 wave で ε = 0（または δ = 0）なら、推薦 off と結果・拡散の乱数・`rec_rng` の状態まで一致する | `sim-api/tests/recommend.rs` |
 | T-W03 | 小さなグラフ（フォロー経由では届かない部分を持つ）で、推薦で届く・受信済みと IP には届かない・空振りを数える・受信者数と外部行動数の整合（参照実装の S-03 と同じ形） | 同上 |
 | T-W04 | 方式 wave でも、① のフォロー経由の抽選（`rng`）の位置は推薦 off と同じ（推薦は `rec_rng` だけを引く） | 同上 |
@@ -204,7 +211,7 @@ pub fn two_step_walk(csr: &Csr, sharers: &[u32], deg_cum: &[u32], rec_rng: &mut 
 | T-W06 | 方式 wave で、巻き戻し・分岐・MC がビット一致（`rec_rng` と `rec_a` を含む。T-R07・T-R08 と同じ形） | `sim-api/tests/recommend.rs` |
 | T-W07 | WASM とネイティブ・デスクトップの一致（`golden_wave.json`） | `sim-wasm/tests/golden.rs`、`desktop/src/golden_tests.rs` |
 | T-W08 | 設定: 新しいキーが無い JSON は既定値で読め、方式は変わらない。範囲検査、`phi_max >= tau`。Web の `DEFAULT_REC`・`formFromConfig` が Rust と一致 | `sim-api/tests/config.rs`、`web/src/logic/wasm.test.ts` |
-| T-W09 | **参照実装との統計的な一致**: congress（有向、`transposed`）、同じパラメータで、ラウンド 1 の受信者数・推薦経由の受信者数・外部行動数の MC 平均（各 2000 試行）が、`diffusion_seokyeong` の `monte_carlo_average` と標準誤差の 3 倍以内で一致する（M1 off） | `sim-api/examples/wave_crosscheck.rs`（参照実装の値は `diffusion_seokyeong` 側で出した CSV を読む） |
+| T-W09 | **参照実装との統計的な一致**: congress（有向、`transposed`）、同じパラメータで、ラウンド 1 の受信者数・推薦経由の受信者数・外部行動数の MC 平均（各 2000 試行）が、`diffusion_seokyeong` の `monte_carlo_average` と標準誤差の 3 倍以内で一致する | `sim-api/examples/wave_crosscheck.rs`（参照実装の値は `diffusion_seokyeong` 側で出した CSV を読む） |
 | T-W10 | 画面: Web は `e2e:rec` に、方式 wave の選択・スライダーの有効／無効・推薦の推移の表を追加。デスクトップは `--demo --rec-wave 1.0` のスクリーンショット。計算量は `rec_bench` に方式 wave を足して記録 | `web/scripts/check-rec.mjs`、`sim-api/examples/rec_bench.rs` |
 
 ---
@@ -228,13 +235,13 @@ pub fn two_step_walk(csr: &Csr, sharers: &[u32], deg_cum: &[u32], rec_rng: &mut 
 ## 12. 決定事項と残る未決
 | # | 内容 | 状態 |
 | --- | --- | --- |
-| D-W1 | 3 つ目の方式「Rモデル」（`wave`）として足し、v1・v2 は残す | 決定（本書） |
+| D-W1 | 当初は 3 つ目の方式「Rモデル」（`wave`）として足し、v1・v2 は残す | **変更（2026-10-27）: v1・v2 を廃止し、推薦は R モデルだけにした** |
 | D-W2 | 推薦は ① の `cascade` の各ウェーブの `apply_wave` のあとに入れる（元資料 3.4 節の (a)〜(e)） | 決定（本書） |
 | D-W3 | 推薦の抽選は `rec_rng` から引き、拡散の乱数は引かない（INV-R2 の読み替え）。D-R8 の塩をそのまま使う | 決定（本書） |
 | D-W4 | 起点と 1 歩目は、シェア者の出辺を 1 回の乱数で選んでまとめる（参照実装と同じ。分布は元資料と同じ） | 決定（2026-10-26、参照実装） |
-| D-W5 | 新規作成の既定の方式は Hybrid のまま（v3 は比較用に選んで使う） | 決定（本書） |
+| D-W5 | 新規作成の既定の方式は Hybrid のまま（v3 は比較用に選んで使う） | **廃止（2026-10-27）: 方式の選択が無くなった。推薦の既定は off** |
 | D-W6 | 推薦で届いた人も ê の分子・分母に数える。分子はフォロワー 0 人も含めてシェアを決めた人数 | 決定（2026-10-26、元資料） |
-| U-W1 | 既定値 ε 1・θ_near 0.5・k 10・φ_max 3 | 仮置き。参照実装の実験（元資料 8 節）で決める |
+| U-W1 | 既定値 ε 1・k 10・φ_max 3 | 仮置き。参照実装の実験（元資料 8 節）で決める |
 | U-W2 | フォロワーのいない IP には推薦が付かない（B_0 = 0）。画面でそれと分かるようにするか（例: 推移の表に「IP のフォロワー 0 人」と出す） | 未決。ē0 = 0 の場合は推移の表に注意を出した（2026-10-26） |
 | U-W3 | 方式 wave の設定を `batch_toml` で `diffusion_seokyeong` の `[recommender]` に書き出す | 未決（今回は対象外） |
-| U-W4 | M1（購入者の口コミ）と方式 wave を同時に使うときの順序（M1 の受信も ê に数えるか） | 未決。実装時は「数える（受信は経路を区別しない）」を仮定とする |
+| U-W4 | M1（購入者の口コミ）と方式 wave を同時に使うときの順序（M1 の受信も ê に数えるか） | **解消（2026-12-07）**: M1 を廃止したので、この論点は無くなった |
