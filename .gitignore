@@ -1,2 +1,18 @@
 target/
 .DS_Store
+
+# インストールと実行に不要なもの（手元には残し、Git では管理しない）
+web/node_modules/
+web/dist/
+web/scripts/
+*.test.ts
+log/
+docs/
+.github/
+spec/fixtures/
+test/*
+!test/100random.txt
+tests/
+examples/
+viewer-parity-prototype.rs
+*.pdf

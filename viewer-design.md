@@ -21,8 +21,8 @@
 7. 毎回の完了時に次を実行する。
 
 ```bash
-cargo fmt --all
-cargo clippy -p sim-api -p sim-wasm -- -D warnings   # desktop は P2 以降に追加
+cargo fmt -p sim-api -p sim-wasm   # --all は core などのコピーも整形してしまうので使わない
+cargo clippy -p sim-api -p sim-wasm --no-deps -- -D warnings   # desktop は P2 以降に追加
 cargo test --workspace
 ```
 
@@ -1046,7 +1046,7 @@ mode = "auto"                 # メッセージ空間の平均。"manual" のと
 | --- | --- | --- | --- | --- |
 | P3-1 | **巻き戻しと分岐**（F09）: `rewind_to`、`BranchTree`、枝の切り替え、ツリーの画面（Web・desktop） | 7.7 | P1, P2 | T-15 が通る |
 | P3-2 | **MC の併記**（F12）: 同じ系列を N 回回し、時系列に平均と幅を重ねる | 7.12 | P1, P2 | 1 回の実現が MC の帯の中にあるか確認できる |
-| P3-3 | **2 画面比較**（F13）: 同じシードで 2 シナリオを左右に並べて同時再生 | 9, 11.2 | P1, P2 | 設定だけを変えた 2 つが同時に再生される |
+| P3-3 | （**2026-10-28 に廃止**。`docs/15.3-notes.md`）**2 画面比較**（F13）: 同じシードで 2 シナリオを左右に並べて同時再生 | 9, 11.2 | P1, P2 | 設定だけを変えた 2 つが同時に再生される |
 | P3-4 | **動画・画像**（F15）: Web は `canvas.captureStream` と `MediaRecorder` で WebM、desktop は PNG の連番（任意で ffmpeg）。時系列は PNG/SVG | — | P1, P2 | ゼミ・発表でデモができる |
 | P3-5 | **`runner` の `verify` サブコマンド**: 機構が有効な設定で、**指定した系列のリスト**を `sim-api::mc` で MC 検証し、`mean_num_xact`・`mean_num_share` を既存と同じ Parquet のスキーマで出す（15.1 の D2）。`runner` を変更する唯一の例外タスク。着手前に人間の許可を取る | 7.12, 7.13 | P0-9 | 機構を無効にした設定で、`brute-force` の同じ系列の値と一致する |
 
@@ -1154,7 +1154,7 @@ M6（適応方策、F17）。必要になった時点で別途要件定義を行
 - 新しい crate は `core` を `sim-core = { package = "core", path = "../core" }` と名前を変えて依存する。
 - 拡張機構（M1〜M5）はない（M2〜M4: 2026-10-20、M1: 2026-12-07 に廃止）。推薦を無効にしたとき、既存の `core::diffusion` と**ビット一致**すること（T-01・T-02）。
 - 仕様が足りないときは、推測で実装せず、既定の案を採って `// 仮定:` を付け、設計書 15.3 に追記する。
-- 完了ごとに `cargo fmt --all && cargo clippy -p sim-api -p sim-wasm -- -D warnings && cargo test --workspace`。
+- 完了ごとに `cargo fmt -p sim-api -p sim-wasm && cargo clippy -p sim-api -p sim-wasm --no-deps -- -D warnings && cargo test --workspace`。
 - コメントと UI の文言は日本語、識別子は英語。
 ````
 
